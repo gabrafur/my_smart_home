@@ -47,6 +47,8 @@ concorrentes.
 A ação `pedestrian_single` do mesmo evento segue para o grupo do
 [portão de pedestres](PORTAO_PEDESTRES_BOTAO.md) e nunca aciona este relé.
 
+Um segundo botão Zigbee da garagem está previsto (30/12/2026), com o mesmo comportamento do atual. Depois de parear, ele entra na mesma decisão, com o mesmo dedupe e cooldown, por uma entrada própria.
+
 ## Política visual, temporização e dedupe
 
 O grupo `0. Política visual — edite os valores` é a fonte única dos quatro

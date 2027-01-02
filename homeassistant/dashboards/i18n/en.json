@@ -8,11 +8,91 @@
     "energia.yaml": "en/energia.yaml"
   },
   "navigation": {
-    "/creta-viagens": "/creta-en",
-    "/painel-casa": "/casa-en",
-    "/painel-seguranca": "/seguranca-en"
+    "/house-car-pt": "/house-car",
+    "/house-home-pt": "/house-home",
+    "/house-cameras-pt": "/house-cameras",
+    "/house-energy-pt": "/house-energy"
   },
   "exact": {
+    "Novo botão da garagem": "New garage button",
+    "Dois botões do portão de pedestres": "Two pedestrian gate buttons",
+    "Um toque aciona o portão, como o botão de hoje; aqui ficam a bateria e o sinal": "One press operates the gate, like today's button; battery and signal go here",
+    "Um toque abre o portão, como o botão da garagem de hoje; aqui ficam a bateria e o sinal de cada um": "One press opens the gate, like today's garage button; battery and signal of each go here",
+    "Foto": "Picture",
+    "Hoje": "Today",
+    "Consumo medido": "Measured consumption",
+    "Energia e calor": "Power and heat",
+    "Versão": "Version",
+    "Coordenador": "Coordinator",
+    "Chip do rádio": "Radio chip",
+    "Com sinal": "With signal",
+    "Sinal mais fraco": "Weakest signal",
+    "Sinal por aparelho · LQI": "Signal by device · LQI",
+    "Lâmpadas da garagem": "Garage lights",
+    "Lâmpada da varanda": "Porch light",
+    "Sensor do portão da garagem": "Garage gate sensor",
+    "Sensor do portão de pedestres": "Pedestrian gate sensor",
+    "Sensor da porta do escritório": "Office door sensor",
+    "Sinal por hora · 3 dias": "Signal by hour · 3 days",
+    "Luzes e controlador": "Lights and controller",
+    "Sensores e botão": "Sensors and button",
+    "Quedas da rede · 7 dias": "Network drops · 7 days",
+    "Agenda da casa": "House calendar",
+    "Cômodos e rotina": "Rooms and routine",
+    "Garagem e área externa": "Garage and outdoors",
+    "Bateria do botão físico": "Physical button battery",
+    "Aberturas e gravador · 24 h": "Openings and recorder · 24 h",
+    "Hoje e a média, hora a hora": "Today and the average, hour by hour",
+    "Hoje até a última hora": "Today up to the last hour",
+    "Média até a mesma hora": "Average up to the same hour",
+    "Previsão de hoje": "Today's forecast",
+    "Média desta hora": "Average for this hour",
+    "Dias na média": "Days in the average",
+    "Média da mesma hora": "Average for the same hour",
+    "Quilômetros": "Kilometres",
+    "Combustível por hora · 10 dias": "Fuel by hour · 10 days",
+    "Bateria 12 V por dia · 60 dias": "12 V battery by day · 60 days",
+    "Motor ligado · 48 horas": "Engine on · 48 hours",
+    "Fases": "Phases",
+    "Comparação das fases": "Phase comparison",
+    "Chave geral e proteção": "Main switch and protection",
+    "Chave geral": "Main switch",
+    "Zerar contadores": "Reset counters",
+    "Potência por fase por hora · 24 h": "Hourly power by phase · 24 h",
+    "Potência por hora · 3 dias": "Hourly power · 3 days",
+    "Corrente por hora · 3 dias": "Hourly current · 3 days",
+    "Tensão por hora · 3 dias": "Hourly voltage · 3 days",
+    "Fator de potência por hora · 3 dias": "Hourly power factor · 3 days",
+    "Frequência por hora · 3 dias": "Hourly frequency · 3 days",
+    "Temperatura do medidor por hora · 3 dias": "Hourly meter temperature · 3 days",
+    "CPU por hora · 24 h": "Hourly CPU · 24 h",
+    "Temperatura por hora · 24 h": "Hourly temperature · 24 h",
+    "Uso do disco por dia · 14 dias": "Daily disk usage · 14 days",
+    "Leitura e gravação por hora · 24 h": "Hourly reads and writes · 24 h",
+    "Temperatura do SSD por hora · 24 h": "Hourly SSD temperature · 24 h",
+    "Carga por hora · 24 h": "Hourly load · 24 h",
+    "Pressão de memória por hora · 24 h": "Hourly memory pressure · 24 h",
+    "Paginação da swap por hora · 24 h": "Hourly swap paging · 24 h",
+    "Detalhes técnicos": "Technical details",
+    "Histórico e leituras": "History and readings",
+    "Leituras dos monitores": "Monitor readings",
+    "Discos": "Disks",
+    "Celulares e demais sensores": "Phones and other sensors",
+    "Como ler estes números": "How to read these numbers",
+    "Portões · toque para acionar": "Gates · tap to operate",
+    "Carros": "Cars",
+    "Carros: sem leitura": "Cars: no reading",
+    "Pedestres: sem leitura": "Pedestrian: no reading",
+    "Escritório: sem leitura": "Office: no reading",
+    "Porta escritório": "Office door",
+    "Cômodos": "Rooms",
+    "Toque no nome para abrir e no ícone para ligar": "Tap a name to open, an icon to switch on",
+    "Luzes externas": "Outdoor lights",
+    "Gravador": "Recorder",
+    "Luz do painel do ar": "AC display light",
+    "Salas": "Living areas",
+    "Varanda e jardim": "Porch and garden",
+    "Acessos e gravador": "Access and recorder",
     "Tailscale · conectada": "Tailscale · connected",
     "Tailscale · verificando": "Tailscale · checking",
     "Tailscale · sem internet": "Tailscale · no internet",
@@ -79,7 +159,6 @@
     "NVR · Ping": "NVR · Ping",
     "NVR · Sem leitura": "NVR · No reading",
     "Sem confirmação": "Unconfirmed",
-    "Baterias dos acessos": "Access batteries",
     "Alarme e presença": "Alarm and presence",
     "Portões e acessos": "Gates and access",
     "Entrada de pedestres": "Pedestrian gate",
@@ -183,7 +262,6 @@
     "Comedouro dos cachorros": "Dog feeder",
     "Commit final": "Final commit",
     "Como este chat usa a RTX": "How this chat uses the RTX",
-    "Compras": "Shopping",
     "Conectividade": "Connectivity",
     "Modelo Bluelink · 7 dias": "Bluelink model · 7 days",
     "Consumo registrado": "Recorded usage",
@@ -268,6 +346,19 @@
     "Internet fora do ar": "Internet down",
     "Início": "Home",
     "Jardim": "Garden",
+    "Jardins e área gourmet": "Gardens and gourmet area",
+    "Irrigação": "Watering",
+    "Luzes dos jardins": "Garden lights",
+    "Terra dos jardins": "Garden soil",
+    "Regar agora": "Water now",
+    "Dias e horários": "Days and times",
+    "Rega pela terra": "Watering by the soil",
+    "Luzes da área gourmet": "Gourmet area lights",
+    "Umidade, temperatura e luz de cada jardim aparecem aqui sozinhas ao parear o sensor": "Moisture, temperature and light of each garden show up here by themselves once the sensor is paired",
+    "Ligar e parar cada jardim, com tempo de rega e confirmação; mostra a última rega": "Start and stop each garden, with watering time and confirmation; shows the last watering",
+    "Dias da semana, horário e tempo de rega de cada jardim; mostra a próxima": "Weekdays, time and watering time of each garden; shows the next one",
+    "Rega quando a terra secar, pula se estiver úmida ou for chover, e diz o motivo": "Waters when the soil dries, skips if it is moist or rain is coming, and says why",
+    "Aparecem aqui sozinhas quando a luz estiver na Área gourmet do Home Assistant": "They show up here by themselves once the light is in the Área gourmet of Home Assistant",
     "Latência média de escrita": "Average write latency",
     "Latência média de leitura": "Average read latency",
     "Leitura": "Read",
@@ -278,7 +369,6 @@
     "Ligar carro + ar": "Start car + AC",
     "Limite oficial do plano": "Official plan limit",
     "Limite térmico agora": "Thermal limit now",
-    "Listas e agenda": "Lists and calendar",
     "Livre": "Free",
     "Localizar (segure)": "Locate (hold)",
     "Luzes": "Lights",
@@ -457,13 +547,12 @@
     "VRAM · picos em 48 horas": "VRAM · peaks over 48 hours",
     "Varanda": "Porch",
     "Viagens carregadas": "Trips loaded",
-    "Viagens e modelo Bluelink": "Trips and Bluelink model",
+    "Viagens": "Trips",
     "Visão geral": "Overview",
     "Waterfall — hoje · UTC": "Waterfall — today · UTC",
     "Waterfall — total preservado": "Waterfall — preserved total",
     "km/L estimados": "Estimated km/L",
     "Última conclusão (UTC)": "Last completion (UTC)",
-    "Última decisão automática": "Last automatic decision",
     "Última execução da limpeza": "Last cleanup run",
     "Última inicialização": "Last boot",
     "Última limpeza segura": "Last safe cleanup",
@@ -545,7 +634,10 @@
     "Classificação do servidor": "Server classification",
     "Cobertura da leitura do MCP": "MCP reading coverage",
     "Codex disponível": "Codex available",
-    "Codex e RTX": "Codex and RTX",
+    "Claude, Codex e RTX": "Claude, Codex and RTX",
+    "Claude disponível": "Claude available",
+    "Claude perto do limite": "Claude near its limit",
+    "Um aviso ao passar de 70% e outro ao passar de 90%, uma vez por semana e por sessão de 5 horas.": "One notice above 70% and another above 90%, once per week and per 5-hour session.",
     "Cofre": "Vault",
     "Com tag sem container": "Tagged, no container",
     "Com tag, ociosas": "Tagged, idle",
@@ -585,7 +677,16 @@
     "Ligado desde": "Up since",
     "Link USB": "USB link",
     "Link USB negociado": "Negotiated USB link",
-    "MCP Projetos": "Projects MCP",
+    "Conexões de IA": "AI connections",
+    "Claude e Claude Duet": "Claude and Claude Duet",
+    "ChatGPT e Dots": "ChatGPT and Dots",
+    "Quedas recentes": "Recent drops",
+    "O que a Eva lê": "What Eva reads",
+    "Eva: ChatGPT Dots e Claude Duet": "Eva: ChatGPT Dots and Claude Duet",
+    "Computadores": "Computers",
+    "Computadores de trabalho": "Work computers",
+    "Conectores": "Connectors",
+    "Funções": "Functions",
     "MCP e cofre": "MCP and vault",
     "MCPs e cofre": "MCPs and vault",
     "Motivo do estado do MCP": "MCP state reason",
@@ -683,14 +784,12 @@
     "Dados": "Data",
     "RAM usada": "RAM used",
     "Bateria da chave do carro": "Car key battery",
-    "Carro": "Car",
     "Chave presencial": "Smart key",
     "Núcleo SLZB": "SLZB core",
     "Enviado": "Sent",
     "IP externo": "External IP",
     "IP local": "Local IP",
     "Próxima revisão": "Next review",
-    "Todos os dispositivos": "All devices",
     "Medidor de energia": "Energy meter",
     "Potência média · última hora": "Average power · last hour",
     "Contador total": "Total counter",
@@ -714,6 +813,22 @@
     "Última recuperação — Zigbee": "Last recovery — Zigbee",
     "Última recuperação — internet": "Last recovery — internet",
     "Aparelhos Tuya fora do ar": "Tuya devices offline",
+    "Alexa com problema": "Alexa has a problem",
+    "Aparelhos Zigbee fora do ar": "Zigbee devices offline",
+    "Roteador sem leitura": "No reading from the router",
+    "Verificação do disco falhou": "Disk check failed",
+    "Revisão semanal não concluiu": "Weekly review did not finish",
+    "Codex perto do limite": "Codex near its limit",
+    "RTX sem resposta": "RTX not responding",
+    "Falta reiniciar o Raspberry Pi": "Raspberry Pi restart needed",
+    "Bateria baixa · porta principal": "Low battery \u00b7 front door",
+    "Bateria baixa · porta lateral": "Low battery \u00b7 side door",
+    "Bateria baixa · porta do quarto principal": "Low battery \u00b7 main bedroom door",
+    "Bateria baixa · janela do quarto principal": "Low battery \u00b7 main bedroom window",
+    "Bateria baixa · porta do quarto secundário": "Low battery \u00b7 second bedroom door",
+    "Falhou · Tailscale": "Failed \u00b7 Tailscale",
+    "Falhou · cofre": "Failed \u00b7 vault",
+    "Falhou · Codex": "Failed \u00b7 Codex",
     "Ar de emergência": "Emergency AC",
     "Plano de emergência · pronto": "Emergency plan · ready",
     "Plano de emergência · CPU quente": "Emergency plan · CPU hot",
@@ -730,7 +845,8 @@
     "Storage Health · tentando de novo": "Storage Health · retrying",
     "Storage Health · falhou": "Storage Health · failed",
     "Storage Health · sem resultado": "Storage Health · no result",
-    "Rodar": "Run",
+    "Rodar manutenção": "Run maintenance",
+    "Rodar revisão": "Run review",
     "Rodando": "Running",
     "Limpeza · ok": "Cleanup · ok",
     "Limpeza · atrasada": "Cleanup · late",
@@ -780,7 +896,177 @@
     "Motivo da leitura": "Read reason",
     "Medido em": "Measured at",
     "Limite da reserva": "Spare threshold",
-    "Aviso crítico SMART do SSD": "SSD SMART critical warning"
+    "Aviso crítico SMART do SSD": "SSD SMART critical warning",
+    "Este mês, o anterior e a média de 6": "This month, the last one and the 6-month average",
+    "Quilômetros, mês a mês": "Distance, month by month",
+    "Tokens por mês": "Tokens per month",
+    "Sinal por aparelho": "Signal by device",
+    "Sinal por aparelho · 7 dias": "Signal by device · 7 days",
+    "Aberturas e gravador · 3 dias": "Openings and recorder · 3 days",
+    "Vezes": "Times",
+    "Gravador fora do ar": "Recorder offline",
+    "Motor ligado · 7 dias": "Engine on · 7 days",
+    "Nenhuma queda em 7 dias": "No drops in 7 days",
+    "Automações com falha": "Automations failing",
+    "Zigbee fora do ar": "Zigbee down",
+    "Tailscale sem conexão": "Tailscale disconnected",
+    "ZeroTier sem conexão": "ZeroTier disconnected",
+    "Raspberry Pi em estado crítico": "Raspberry Pi critical",
+    "Raspberry Pi pede atenção": "Raspberry Pi needs attention",
+    "Medidor de energia com problema": "Energy meter problem",
+    "Portão dos carros sem confirmação": "Car gate unconfirmed",
+    "Portão de pedestres sem confirmação": "Pedestrian gate unconfirmed",
+    "Porta do escritório sem confirmação": "Office door unconfirmed",
+    "Conexões de IA com problema": "AI connections problem",
+    "Cofre não está aberto": "Vault not unlocked",
+    "Combustível baixo": "Low fuel",
+    "Pressão dos pneus": "Tire pressure",
+    "Bateria 12 V baixa": "Low 12 V battery",
+    "Bateria baixa · botão do portão": "Low battery · gate button",
+    "Bateria baixa · controlador IR": "Low battery · IR controller",
+    "Bateria baixa · portão dos carros": "Low battery · car gate",
+    "Bateria baixa · portão de pedestres": "Low battery · pedestrian gate",
+    "Bateria baixa · porta do escritório": "Low battery · office door",
+    "Atualizar · Alexa Media": "Update · Alexa Media",
+    "Atualizar · Kia / Bluelink": "Update · Kia / Bluelink",
+    "Atualizar · Alarme Moni": "Update · Moni alarm",
+    "Atualizar · Núcleo SLZB": "Update · SLZB core",
+    "Atualizar · Rádio Zigbee": "Update · Zigbee radio",
+    "Fumaça, gás e vazamento": "Smoke, gas and leaks",
+    "Outras portas e janelas": "Other doors and windows",
+    "Portas, portões e janelas": "Doors, gates and windows",
+    "Aberturas": "Openings",
+    "Porta principal": "Main door",
+    "Porta lateral": "Side door",
+    "Quarto secundário": "Second bedroom",
+    "Portões e gravador": "Gates and recorder",
+    "Portas e janelas": "Doors and windows",
+    "Alerta na casa": "House alert",
+    "Bateria baixa": "Low battery",
+    "Ambiente": "Climate and light",
+    "Outros sensores Zigbee": "Other Zigbee sensors",
+    "A construir": "To be constructed",
+    "Modo de ausência": "Away mode",
+    "Agenda do aspirador": "Vacuum schedule",
+    "Por que aconteceu": "Why it happened",
+    "Refletor na saída": "Floodlight on the way out",
+    "TV e som": "TV and sound",
+    "Gravação por canal": "Recording by channel",
+    "Agenda do carro": "Car schedule",
+    "Câmeras 09 a 15": "Cameras 09 to 15",
+    "Consumo fora do normal": "Unusual consumption",
+    "Nobreak": "UPS",
+    "Aparece aqui sozinho quando o nobreak for ligado ao Raspberry por USB": "Shows up here by itself once the UPS is connected to the Raspberry by USB",
+    "Aparelhos": "Devices",
+    "Baterias dos aparelhos": "Device batteries",
+    "Portas para o ar": "Doors for cooling",
+    "porta": "door",
+    "janela do quarto": "bedroom window",
+    "porta do quarto": "bedroom door",
+    "porta principal": "main door",
+    "porta lateral": "side door",
+    "Sala": "Living room",
+    "Alarme com sensores e sirene": "Alarm with sensors and siren",
+    "Sensores e câmeras que vão disparar o alarme; mostra qual deles disparou": "Sensors and cameras that will set off the alarm; shows which one did",
+    "Sirene, luzes e fumaça": "Siren, lights and smoke",
+    "Acionar na hora, com confirmação; parar aparece enquanto algo estiver ligado": "Set off at once, with confirmation; stop shows while something is on",
+    "Acionar o alarme": "Set off the alarm",
+    "Sirene, luzes e fumaça, na hora ou pelos sensores, sempre com confirmação": "Siren, lights and smoke, at once or by the sensors, always with confirmation",
+    "Quedas e retorno": "Outages and return",
+    "Quedas e retornos · 30 dias": "Outages and returns · 30 days",
+    "Firmware da rede e das câmeras": "Network and camera firmware",
+    "Assistente titular": "Assistant in charge",
+    "Religamento remoto": "Remote power-on",
+    "Backlog": "Backlog",
+    "Reconhecimento nas câmeras": "Camera recognition",
+    "Energia dos notebooks": "Notebook power",
+    "Estado e botão com confirmação": "State and button, with confirmation",
+    "Próxima limpeza e última limpeza": "Next and last cleaning",
+    "Últimas decisões das automações, em uma lista curta": "Latest automation decisions, in a short list",
+    "Fica ligado até o portão confirmar que fechou": "Stays on until the gate confirms it is closed",
+    "Controles da TV e da soundbar, e desligamento automático": "TV and soundbar controls, and automatic turn-off",
+    "Cada canal: gravando ou não, e há quanto tempo": "Each channel: recording or not, and for how long",
+    "Climatização com agenda, recarga e aviso de chuva": "Scheduled climate, charging and rain warning",
+    "Uma página por câmera e um cartão na área externa ou interna": "One page per camera and a card outside or inside",
+    "Aviso por fase quando o Node-RED acusar; vai para Atenção, no topo": "Warning by phase when Node-RED detects it; moves to Attention, at the top",
+    "Última queda, retorno e duração": "Last outage, return and duration",
+    "Linha do tempo das quedas": "Outage timeline",
+    "Quem está no comando e o sinal de vida": "Who is in charge and the sign of life",
+    "Último religamento e situação do acionador": "Last power-on and trigger status",
+    "Todos os itens, com estado, prioridade e busca, só para leitura": "Every item, with state, priority and search, read-only",
+    "Quem apareceu, em qual câmera e quando": "Who appeared, on which camera and when",
+    "Suspender, hibernar e acordar, com confirmação": "Suspend, hibernate and wake, with confirmation",
+    "Sensores Zigbee aparecem aqui sozinhos ao parear": "Zigbee sensors show up here by themselves once paired",
+    "Os 5 sensores do jardim, da garagem e da área gourmet aparecem aqui sozinhos ao parear, com luminosidade e horários": "The 5 sensors in the garden, garage and gourmet area show up here by themselves once paired, with light level and times",
+    "Temperatura, umidade, luz e ar aparecem aqui sozinhos ao parear": "Temperature, humidity, light and air show up here by themselves once paired",
+    "Mês a mês": "Month by month",
+    "Diferença por dia": "Difference per day",
+    "Este mês até agora": "This month so far",
+    "Mês anterior": "Previous month",
+    "Média por dia": "Daily average",
+    "Média anterior": "Previous average",
+    "Diferença": "Difference",
+    "Previsão do mês": "Month forecast",
+    "Este mês, acumulado": "This month, running total",
+    "Mês anterior até o mesmo dia": "Previous month to the same day",
+    "Consumo por dia · 60 dias": "Consumption per day · 60 days",
+    "Falhou · pacotes do sistema": "Failed · system packages",
+    "Falhou · Home Assistant": "Failed · Home Assistant",
+    "Falhou · serviços da casa": "Failed · house services",
+    "Pacotes do sistema esperando": "System packages waiting",
+    "Comida pronta": "Food is ready",
+    "Hora de sair": "Time to go",
+    "Chegou entrega": "Delivery here",
+    "Me liga": "Call me",
+    "Limpar": "Clean",
+    "Mapa do aspirador": "Vacuum map",
+    "Cômodos na ordem escolhida, limpar um ponto ou uma área, água por cômodo e mapear de novo": "Rooms in the chosen order, cleaning a spot or an area, water per room and mapping again",
+    "Servir": "Serve",
+    "Atualizar": "Update",
+    "Pacotes do sistema (apt)": "System packages (apt)",
+    "Rotina diária do sistema": "Daily system routine",
+    "Acesso remoto SSH": "SSH remote access",
+    "Bitwarden CLI e Node": "Bitwarden CLI and Node",
+    "Codex CLI": "Codex CLI",
+    "Dependências do projeto": "Project dependencies",
+    "Portainer": "Portainer",
+    "Home Assistant": "Home Assistant",
+    "Mosquitto (MQTT)": "Mosquitto (MQTT)",
+    "Matter": "Matter",
+    "AppDaemon": "AppDaemon",
+    "Rede e aparelhos": "Network and devices",
+    "Pontos de acesso Omada": "Omada access points",
+    "Coordenador Zigbee": "Zigbee coordinator",
+    "Roteador, switches, câmeras e versão instalada nos pontos de acesso": "Router, switches, cameras and the version installed on the access points",
+    "Novo aqui": "New here",
+    "Combustível agora": "Fuel now",
+    "Tanque agora": "Tank now",
+    "Tanque": "Tank",
+    "Quilômetros rodados": "Kilometres driven",
+    "Gravador e câmeras": "Recorder and cameras",
+    "Sem uso, para revisar": "Unused, to review",
+    "Arquivos sem uso": "Unused files",
+    "Revisão semanal": "Weekly review",
+    "Novos em 24 h": "New in 24 h",
+    "Roteador e Wi-Fi": "Router and Wi-Fi",
+    "Quilômetros por litro": "Kilometres per litre",
+    "Roteador": "Router",
+    "Quilômetros por dia": "Kilometres per day",
+    "Porta do quarto principal": "Main bedroom door",
+    "Janela do quarto principal": "Main bedroom window",
+    "Porta do quarto": "Bedroom door",
+    "Janela do quarto": "Bedroom window",
+    "Conexões da Alexa": "Alexa connections",
+    "Rede em números": "Network in numbers",
+    "Mapa da rede": "Network map",
+    "Sensor da porta do quarto": "Bedroom door sensor",
+    "Sensor da janela do quarto": "Bedroom window sensor",
+    "Aparelhos da rede": "Network devices",
+    "Registro do Zigbee2MQTT": "Zigbee2MQTT log",
+    "Rede de convidados": "Guest network",
+    "Rede de convidados aberta": "Guest network left open",
+    "Convidados nos pontos de acesso": "Guests on the access points",
+    "A mesma rede nos pontos de acesso Omada, quando houver controlador": "The same network on the Omada access points, once there is a controller"
   },
   "keep": [
     "Total",
@@ -847,30 +1133,171 @@
     "Reset",
     "Snapshots",
     "Socket",
-    "SSD"
+    "SSD",
+    "Zigbee2MQTT",
+    "Alexa"
   ],
   "phrases": [
-    ["O medidor acusa um problema.", "The meter reports a problem."],
-    ["'pt_backup'", "'en'"],
-    ["'pt_security'", "'en'"],
-    ["| Firmware | Versão |", "| Firmware | Version |"],
-    ["| Instalada |", "| Installed |"],
-    ["Disponível, hardware V", "Available, hardware V"],
-    ["'sem leitura'", "'no reading'"],
-    ["%}sem leitura{%", "%}no reading{%"],
-    ["Consulta oficial:", "Official check:"],
-    ["Lacuna de coleta", "Collection gap"],
-    ["Sem medição no mapa", "No map reading"],
-    ["Aguardando o mesmo mapa", "Waiting for matching map data"],
-    ["%}idade desconhecida{%", "%}age unknown{%"],
-    ["há menos de 1 min", "less than 1 min ago"],
-    ["há {{ format_number_ptbr((elapsed / 60) | int) }} min", "{{ format_number_ptbr((elapsed / 60) | int) }} min ago"],
-    ["Dispositivo | Sinal e idade", "Device | Signal and age"],
-    ["Refletores do jardim |", "Garden floodlights |"],
-    ["Controlador IR |", "IR controller |"],
-    ["Mapa recebido em", "Map received on"],
-    ["Horário do mapa indisponível.", "Map time unavailable."],
-    ["O sinal mostra o melhor enlace do mapa. Uma lacuna não confirma que o aparelho desligou.", "Signal shows the strongest link on the map. A gap does not prove the device went offline."],
+    [
+      "Os números de **Uso registrado neste computador** vêm só das sessões desta máquina e não são o saldo semanal do plano.",
+      "The **Usage recorded on this computer** numbers come only from sessions on this machine and are not the plan's weekly balance."
+    ],
+    [
+      "O medidor acusa um problema.",
+      "The meter reports a problem."
+    ],
+    [
+      "**Luz de chegada** ·",
+      "**Arrival light** ·"
+    ],
+    [
+      "'pt_backup'",
+      "'en'"
+    ],
+    [
+      "'pt_security'",
+      "'en'"
+    ],
+    [
+      "'pt_diagnostics'",
+      "'en'"
+    ],
+    [
+      "**Mapa da rede indisponível.**",
+      "**Network map unavailable.**"
+    ],
+    [
+      "Mapa de **",
+      "Map from **"
+    ],
+    [
+      "Mais fraco: **",
+      "Weakest: **"
+    ],
+    [
+      "Sem medição no mapa: **",
+      "No reading on the map: **"
+    ],
+    [
+      "': 'Refletores do jardim'",
+      "': 'Garden floodlights'"
+    ],
+    [
+      "': 'Refletor do portão'",
+      "': 'Gate floodlight'"
+    ],
+    [
+      "': 'Lâmpadas da garagem'",
+      "': 'Garage lights'"
+    ],
+    [
+      "': 'Lâmpada da varanda'",
+      "': 'Porch light'"
+    ],
+    [
+      "': 'Abajur da sala'",
+      "': 'Living room lamp'"
+    ],
+    [
+      "': 'Controlador IR'",
+      "': 'IR controller'"
+    ],
+    [
+      "': 'Sensor do portão da garagem'",
+      "': 'Garage gate sensor'"
+    ],
+    [
+      "': 'Sensor do portão de pedestres'",
+      "': 'Pedestrian gate sensor'"
+    ],
+    [
+      "Sensor da porta do quarto",
+      "Bedroom door sensor"
+    ],
+    [
+      "Sensor da janela do quarto",
+      "Bedroom window sensor"
+    ],
+    [
+      "': 'Sensor da porta do escritório'",
+      "': 'Office door sensor'"
+    ],
+    [
+      "': 'Botão do portão'",
+      "': 'Gate button'"
+    ],
+    [
+      "| Firmware | Versão |",
+      "| Firmware | Version |"
+    ],
+    [
+      "| Instalada |",
+      "| Installed |"
+    ],
+    [
+      "Disponível, hardware V",
+      "Available, hardware V"
+    ],
+    [
+      "'sem leitura'",
+      "'no reading'"
+    ],
+    [
+      "%}sem leitura{%",
+      "%}no reading{%"
+    ],
+    [
+      "Consulta oficial:",
+      "Official check:"
+    ],
+    [
+      "Lacuna de coleta",
+      "Collection gap"
+    ],
+    [
+      "Sem medição no mapa",
+      "No map reading"
+    ],
+    [
+      "Aguardando o mesmo mapa",
+      "Waiting for matching map data"
+    ],
+    [
+      "%}idade desconhecida{%",
+      "%}age unknown{%"
+    ],
+    [
+      "há menos de 1 min",
+      "less than 1 min ago"
+    ],
+    [
+      "há {{ format_number_ptbr((elapsed / 60) | int) }} min",
+      "{{ format_number_ptbr((elapsed / 60) | int) }} min ago"
+    ],
+    [
+      "Dispositivo | Sinal e idade",
+      "Device | Signal and age"
+    ],
+    [
+      "Refletores do jardim |",
+      "Garden floodlights |"
+    ],
+    [
+      "Controlador IR |",
+      "IR controller |"
+    ],
+    [
+      "Mapa recebido em",
+      "Map received on"
+    ],
+    [
+      "Horário do mapa indisponível.",
+      "Map time unavailable."
+    ],
+    [
+      "O sinal mostra o melhor enlace do mapa. Uma lacuna não confirma que o aparelho desligou.",
+      "Signal shows the strongest link on the map. A gap does not prove the device went offline."
+    ],
     [
       "**Revisão sugerida.** Peça ao MCP do Raspberry uma leitura dos temporários.",
       "**Review suggested.** Ask the Raspberry MCP to inspect temporary files."
@@ -1100,8 +1527,8 @@
       "km/L · baseline of {{ format_number_ptbr(efficiency.samples_used) }} samples"
     ],
     [
-      "*Mais viagens em Detalhes.*",
-      "*More trips in Details.*"
+      "*Todas as viagens, com mapa, em Detalhes.*",
+      "*Every trip, with a map, in Details.*"
     ],
     [
       "**Nenhuma viagem recente.**",
@@ -1666,6 +2093,26 @@
     [
       "**Quilometragem indisponível** · o Node-RED ainda não publicou o cálculo.",
       "**Mileage unavailable** · Node-RED has not published the calculation yet."
+    ],
+    [
+      "Dias medidos: ",
+      "Days measured: "
+    ],
+    [
+      "neste mês e",
+      "this month and"
+    ],
+    [
+      "no anterior.",
+      "in the previous one."
+    ],
+    [
+      "Ainda não há dias suficientes para comparar.",
+      "Not enough days to compare yet."
+    ],
+    [
+      "A diferença compara a média por dia.",
+      "The difference compares the daily average."
     ]
   ]
 }

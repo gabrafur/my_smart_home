@@ -30,8 +30,10 @@ for (const node of flows.filter((entry) => entry.z === TAB && entry.type !== "gr
 
 // The source reads the same five devices as the Baterias view of the Sistema dashboard.
 const dashboard = fs.readFileSync(path.resolve(here, "..", "..", "homeassistant", "dashboards", "sistema.yaml"), "utf8");
-const baterias = dashboard.split("    path: baterias\n")[1].split("\n  - title: ")[0];
-const viewEntities = [...baterias.matchAll(/^ {12}entity: (\S+)$/gm)].map((match) => match[1]);
+const baterias = dashboard.split("    path: batteries\n")[1].split("\n  - title: ")[0];
+const card = baterias.split("type: custom:batteries-card\n")[1].split("            elsewhere:\n")[0];
+const viewEntities = [...card.matchAll(/^ {14}- entity: (\S+)$/gm)].map((match) => match[1]);
+assert.equal(viewEntities.length, 5);
 const readEntities = [...get("battery_weekly_read").outputProperties[0].value.matchAll(/\$entities\("([^"]+)"\)/g)].map((match) => match[1]);
 assert.deepEqual(readEntities, viewEntities, "a leitura acompanha a aba Baterias");
 

@@ -185,7 +185,7 @@ class VehicleDetailsCard extends HTMLElement {
     this.last = null;
   }
 
-  getCardSize() { return this.config.view === "trips" ? 10 : 5; }
+  getCardSize() { return this.config.view === "model" ? 2 : 5; }
 
   set hass(hass) {
     if (!this.config) return;
@@ -194,37 +194,19 @@ class VehicleDetailsCard extends HTMLElement {
     if (this.last === state) return;
     this.last = state;
     const a = ["unknown","unavailable"].includes(state?.state) ? {} : state?.attributes || {};
-    const en = ["Diagnostics", "Trips and Bluelink model"].includes(title);
+    const en = title === "Diagnostics";
     const t = (pt, eng) => en ? eng : pt;
     const metric = (name, value, unit) => `<div><small>${name}</small><strong>${value} <em>${unit}</em></strong></div>`;
     const icon = name => `<ha-icon icon="mdi:${name}"></ha-icon>`;
     const open = this.shadowRoot.querySelector("details")?.open;
-    const scroll = this.shadowRoot.querySelector("article")?.scrollTop || 0;
     let body;
-    if (view === "trips") {
-      const trips = Array.isArray(a.trips) ? a.trips : [];
+    if (view === "model") {
       const model = a.fuel_efficiency || {};
       const stamp = v => Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString("pt-BR",
         {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:hass.config.time_zone}) : "—";
-      const clock = v => /^(\d{2}):?(\d{2})(?:\d{2})?$/.exec(String(v))?.slice(1).join(":") || "—";
-      const tripRow = trip => {
-        const day = /^(?:\d{4})(\d{2})(\d{2})$/.exec(String(trip.date));
-        const distance = fmt(trip.distance,1);
-        return `<section>
-          <header>${day ? day[2]+"/"+day[1] : "—"} · ${clock(trip.start_time)} – ${clock(trip.end_time)}
-            <b>${distance} km</b></header>
-          <div class="line">${icon("speedometer")}${fmt(trip.avg_speed,1)} km/h · ${fmt(trip.duration_min)} min</div>
-          <div class="bar" aria-hidden="true"><i style="flex:${valid(trip.drive_time_min) ? Number(trip.drive_time_min) : 0}"></i>
-            <i style="flex:${valid(trip.idle_time_min) ? Number(trip.idle_time_min) : 0}"></i></div>
-          <small>${t("Em movimento","Driving")} ${fmt(trip.drive_time_min)} min · ${t("Parado","Idle")} ${fmt(trip.idle_time_min)} min</small>
-          ${valid(trip.estimated_km_per_l) && valid(trip.estimated_liters)
-            ? `<small>≈ ${fmt(trip.estimated_km_per_l,2)} km/L · ${fmt(trip.estimated_liters,2)} L ${t("modelados","modeled")}</small>` : ""}
-        </section>`;
-      };
-      body = `<header>${icon("routes")}${t("Hoje e ontem","Today and yesterday")}<b>${fmt(Array.isArray(a.trips) ? trips.length : null)} ${t("viagens","trips")}</b></header>
-        <article tabindex="0">${trips.map(tripRow).join("") || t("Nenhuma viagem disponível","No trips available")}</article>
-        <details ${open ? "open" : ""}><summary>${t("Modelo Bluelink","Bluelink model")} · ${model.data_sufficient
-          ? fmt(model.km_per_l,2)+" km/L" : t("Amostras insuficientes","More data needed")}</summary>
+      body = `<header>${icon("gas-station-outline")}${t("Estimativa de consumo","Fuel estimate")}<b>${model.data_sufficient
+          ? fmt(model.km_per_l,2)+" km/L" : t("Amostras insuficientes","More data needed")}</b></header>
+        <details ${open ? "open" : ""}><summary>${t("Como o consumo é estimado?","How is fuel use estimated?")}</summary>
         <p>${fmt(model.samples_used)} ${t("amostras","samples")} · ${fmt(model.fuel_span_percent,1)}% ${t("de variação","fuel span")} · ${fmt(model.search_window_days)} ${t("dias pesquisados","days searched")}</p>
         <p>${stamp(model.sample_window_start)} – ${stamp(model.sample_window_end)}</p>
         ${t("O Bluelink não fornece litros consumidos por viagem. O modelo usa a mediana da autonomia por litro entre 20% e 80% do tanque, com 5 leituras e variação mínima de 10 pontos. A estimativa por viagem considera distância e marcha lenta.",
@@ -252,12 +234,7 @@ class VehicleDetailsCard extends HTMLElement {
       ha-icon{--mdc-icon-size:18px;color:var(--primary-color)}
       b{margin-left:auto;font-weight:600}
       header b{padding:3px 9px;border-radius:12px;background:color-mix(in srgb,#439cf4 14%,transparent);font-size:13px}
-      article{max-height:435px;overflow:auto;padding-right:6px;margin-top:12px;scrollbar-width:thin}
-      section{padding:12px 0;border-top:1px solid var(--divider-color)}
-      section header{font-size:14px}
       .line{margin:9px 0}
-      .bar{display:flex;height:6px;border-radius:6px;overflow:hidden;background:var(--divider-color)}
-      i{background:#17b497}i+i{background:#e4a43f}
       small,em,details{display:block;color:var(--secondary-text-color);font-size:12px;line-height:1.5;margin-top:5px}
       .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:15px 0}
       .metrics div{padding:7px 2px 10px;text-align:center;border-radius:10px;background:color-mix(in srgb,#439cf4 9%,transparent)}
@@ -265,9 +242,8 @@ class VehicleDetailsCard extends HTMLElement {
       em{display:inline;font-style:normal;font-weight:400}
       details{border-top:1px solid var(--divider-color);padding-top:12px;margin-top:14px;font-size:13px}
       summary{color:var(--primary-text-color);cursor:pointer;font-weight:500}
-      @container(max-width:320px){ha-card{padding:12px}section header{font-size:13px}}
+      @container(max-width:320px){ha-card{padding:12px}}
     </style><ha-card>${body}</ha-card>`;
-    if (scroll && view === "trips") this.shadowRoot.querySelector("article").scrollTop = scroll;
   }
 }
 if (!customElements.get("vehicle-details-card")) customElements.define("vehicle-details-card", VehicleDetailsCard);

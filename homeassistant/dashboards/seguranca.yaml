@@ -1,8 +1,10 @@
-# Painel Segurança: câmeras do CFTV ao vivo pelo NVR, para todos os moradores.
+# Painel Câmeras: só câmeras do CFTV, ao vivo pelo NVR, para todos os moradores.
+# Portões, alarme e gravador ficam em Casa › Segurança.
 #
 # Regras de desenho (docs/SEGURANCA_CAMERAS.md):
-# - toda imagem é vídeo ao vivo (camera_view: live); nenhum cartão mostra
-#   foto estática como se fosse transmissão;
+# - toda câmera é vídeo ao vivo (camera_view: live) dentro do
+#   custom:camera-still-card, que mostra a última foto, com a palavra Foto e a
+#   idade, só até o vídeo abrir; foto de 30 min ou mais não aparece;
 # - o mosaico usa o fluxo secundário H.264 do NVR (640×360, 10 FPS); o go2rtc
 #   embutido do HA abre o RTSP só enquanto alguém assiste, compartilha a
 #   conexão entre telas e não transcodifica o vídeo no Raspberry;
@@ -14,6 +16,9 @@
 #   direito; enquanto o vídeo carrega, o nome já identifica o bloco;
 # - as grades escolhem colunas pela tela (visibility com media query); a
 #   grade oculta não é desenhada e não abre vídeo;
+# - o botão no canto de cada vídeo abre a tela cheia num toque, já com a imagem
+#   do bloco, e troca para o HD quando ele começa; na vista individual, tocar
+#   no vídeo faz o mesmo;
 # - tocar abre a vista individual em HD (seta volta ao mosaico); manter
 #   pressionado abre o diálogo nativo do fluxo HD, com tela cheia,
 #   picture-in-picture e som nas câmeras que enviam áudio (hoje 06 e 07);
@@ -22,335 +27,13 @@
 #   rolagem; o vídeo fica inteiro (fit_mode: contain). Os limites de
 #   proporção são contíguos (máximo 0,0001 abaixo do mínimo seguinte), para
 #   toda tela ter exatamente um cartão;
+# - a câmera 07 leva o botão do portão dos carros (gate), na página dela e na
+#   tela cheia, para ver e acionar juntos; sempre pergunta antes, e o bloco do
+#   mosaico fica sem botão (dono, 31/12/2026);
 # - câmera nova: acrescente camera.cftv_NN à seção da área dela, a vista
 #   individual camera-NN e a opção "NN Nome" na aba Gravações.
-title: Segurança
+title: Câmeras
 views:
-  - title: Visão geral
-    path: resumo
-    icon: mdi:shield-home-outline
-    type: sections
-    max_columns: 3
-    sections:
-      - type: grid
-        cards:
-          - type: heading
-            heading: Portões e acessos
-            icon: mdi:gate
-          - type: markdown
-            text_only: true
-            content: >-
-              {% from 'security.jinja' import security %}
-              {{ security('access', 'pt_security', '') }}
-          - type: button
-            name: Portões e acessos
-            icon: mdi:gate
-            icon_height: 24px
-            grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/acessos
-            hold_action:
-              action: none
-      - type: grid
-        cards:
-          - type: heading
-            heading: Gravador e canais
-            icon: mdi:video-box
-          - type: markdown
-            text_only: true
-            content: >-
-              {% from 'security.jinja' import security %}
-              {{ security('video', 'pt_security', '') }}
-          - type: button
-            name: Câmeras
-            icon: mdi:cctv
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/cameras
-            hold_action:
-              action: none
-          - type: button
-            name: NVR
-            icon: mdi:video-box
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/gravador
-            hold_action:
-              action: none
-      - type: grid
-        cards:
-          - type: heading
-            heading: Alarme e presença
-            icon: mdi:shield-home-outline
-          - type: tile
-            entity: alarm_control_panel.alarme_moni_mobile
-            name: Alarme
-            tap_action:
-              action: none
-            icon_tap_action:
-              action: none
-            hold_action:
-              action: none
-          - type: button
-            name: Alarme e presença
-            icon: mdi:account-group-outline
-            icon_height: 24px
-            grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /painel-casa/seguranca
-            hold_action:
-              action: none
-          - type: button
-            name: Início da casa
-            icon: mdi:home
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-casa/inicio
-            hold_action:
-              action: none
-  - title: Portões e acessos
-    path: acessos
-    icon: mdi:gate
-    type: sections
-    max_columns: 3
-    sections:
-      - type: grid
-        cards:
-          - type: heading
-            heading: Portão da garagem
-            icon: mdi:garage
-          - type: markdown
-            text_only: true
-            content: >-
-              {% from 'security.jinja' import security %}
-              {{ security('detail', 'pt_security', 'garage') }}
-          - type: tile
-            entity: binary_sensor.sensor_portao_garagem_carros_radio
-            name: Rádio Zigbee
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: binary_sensor.sensor_portao_garagem_carros_tamper
-            name: Violação
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: sensor.sensor_portao_garagem_carros_battery
-            name: Bateria
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: sensor.zigbee_coverage_sensor_portao_garagem_carros
-            name: Sinal no mapa
-            tap_action:
-              action: more-info
-          - type: history-graph
-            hours_to_show: 24
-            entities:
-              - entity: binary_sensor.sensor_portao_garagem_carros_contact
-                name: Contato
-          - type: button
-            name: Câmera da garagem
-            icon: mdi:cctv
-            icon_height: 24px
-            grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/camera-07
-            hold_action:
-              action: none
-      - type: grid
-        cards:
-          - type: heading
-            heading: Entrada de pedestres
-            icon: mdi:gate
-          - type: markdown
-            text_only: true
-            content: >-
-              {% from 'security.jinja' import security %}
-              {{ security('detail', 'pt_security', 'pedestrian') }}
-          - type: tile
-            entity: binary_sensor.sensor_portao_entrada_pedestres_radio
-            name: Rádio Zigbee
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: binary_sensor.sensor_portao_entrada_pedestres_tamper
-            name: Violação
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: sensor.sensor_portao_entrada_pedestres_battery
-            name: Bateria
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: sensor.zigbee_coverage_sensor_portao_entrada_pedestres
-            name: Sinal no mapa
-            tap_action:
-              action: more-info
-          - type: history-graph
-            hours_to_show: 24
-            entities:
-              - entity: binary_sensor.sensor_portao_entrada_pedestres_contact
-                name: Contato
-          - type: button
-            name: Portões frontais
-            icon: mdi:cctv
-            icon_height: 24px
-            grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/camera-01
-            hold_action:
-              action: none
-      - type: grid
-        cards:
-          - type: heading
-            heading: Porta do escritório
-            icon: mdi:door
-          - type: markdown
-            text_only: true
-            content: >-
-              {% from 'security.jinja' import security %}
-              {{ security('detail', 'pt_security', 'office') }}
-          - type: tile
-            entity: binary_sensor.sensor_porta_escritorio_radio
-            name: Rádio Zigbee
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: binary_sensor.sensor_porta_escritorio_tamper
-            name: Violação
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: sensor.sensor_porta_escritorio_battery
-            name: Bateria
-            tap_action:
-              action: more-info
-          - type: tile
-            entity: sensor.zigbee_coverage_sensor_porta_escritorio
-            name: Sinal no mapa
-            tap_action:
-              action: more-info
-          - type: history-graph
-            hours_to_show: 24
-            entities:
-              - entity: binary_sensor.sensor_porta_escritorio_contact
-                name: Contato
-          - type: button
-            name: Voltar à segurança
-            icon: mdi:shield-home-outline
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/resumo
-            hold_action:
-              action: none
-          - type: button
-            name: Início da casa
-            icon: mdi:home
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-casa/inicio
-            hold_action:
-              action: none
-  - title: Gravador e canais
-    path: gravador
-    icon: mdi:video-box
-    type: sections
-    max_columns: 3
-    sections:
-      - type: grid
-        cards:
-          - type: heading
-            heading: NVR
-            icon: mdi:video-box
-          - type: markdown
-            text_only: true
-            content: >-
-              {% from 'security.jinja' import security %}
-              {{ security('recorder', 'pt_security', '') }}
-      - type: grid
-        cards:
-          - type: heading
-            heading: Histórico
-            icon: mdi:chart-timeline-variant
-          - type: history-graph
-            hours_to_show: 24
-            entities:
-              - entity: binary_sensor.cftv_nvr_online
-                name: Sonda do gravador
-      - type: grid
-        cards:
-          - type: heading
-            heading: Câmeras
-            icon: mdi:cctv
-          - type: button
-            name: Área externa
-            icon: mdi:road-variant
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/externa
-            hold_action:
-              action: none
-          - type: button
-            name: Área interna
-            icon: mdi:home-outline
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/interna
-            hold_action:
-              action: none
-          - type: button
-            name: Voltar à segurança
-            icon: mdi:shield-home-outline
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/resumo
-            hold_action:
-              action: none
-          - type: button
-            name: Início da casa
-            icon: mdi:home
-            icon_height: 24px
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-casa/inicio
-            hold_action:
-              action: none
   # Todas as câmeras: área externa numa fileira de 3 e área interna numa
   # fileira de 5 no computador; 1 e 2 colunas no celular em pé.
   - title: Câmeras
@@ -377,7 +60,9 @@ views:
                 media_query: "(min-width: 600px)"
             cards: &outside
               - &camera_01
-                type: picture-glance
+                type: custom:camera-still-card
+                card: picture-glance
+                label: Foto
                 title: 01 Portões Frontais
                 camera_image: camera.cftv_01
                 camera_view: live
@@ -386,7 +71,7 @@ views:
                 entities: []
                 tap_action:
                   action: navigate
-                  navigation_path: /painel-seguranca/camera-01
+                  navigation_path: /house-cameras-pt/camera-01
                 hold_action:
                   action: more-info
                   entity: camera.cftv_01_hd
@@ -396,7 +81,7 @@ views:
                 camera_image: camera.cftv_02
                 tap_action:
                   action: navigate
-                  navigation_path: /painel-seguranca/camera-02
+                  navigation_path: /house-cameras-pt/camera-02
                 hold_action:
                   action: more-info
                   entity: camera.cftv_02_hd
@@ -406,7 +91,7 @@ views:
                 camera_image: camera.cftv_03
                 tap_action:
                   action: navigate
-                  navigation_path: /painel-seguranca/camera-03
+                  navigation_path: /house-cameras-pt/camera-03
                 hold_action:
                   action: more-info
                   entity: camera.cftv_03_hd
@@ -439,7 +124,7 @@ views:
                 camera_image: camera.cftv_04
                 tap_action:
                   action: navigate
-                  navigation_path: /painel-seguranca/camera-04
+                  navigation_path: /house-cameras-pt/camera-04
                 hold_action:
                   action: more-info
                   entity: camera.cftv_04_hd
@@ -449,7 +134,7 @@ views:
                 camera_image: camera.cftv_05
                 tap_action:
                   action: navigate
-                  navigation_path: /painel-seguranca/camera-05
+                  navigation_path: /house-cameras-pt/camera-05
                 hold_action:
                   action: more-info
                   entity: camera.cftv_05_hd
@@ -459,7 +144,7 @@ views:
                 camera_image: camera.cftv_06
                 tap_action:
                   action: navigate
-                  navigation_path: /painel-seguranca/camera-06
+                  navigation_path: /house-cameras-pt/camera-06
                 hold_action:
                   action: more-info
                   entity: camera.cftv_06_hd
@@ -467,9 +152,15 @@ views:
                 <<: *camera_01
                 title: 07 Garagem
                 camera_image: camera.cftv_07
+                gate:
+                  button: button.acionar_portao_da_garagem
+                  sensor: sensor.security_access_garage
+                  contact: binary_sensor.sensor_portao_garagem_carros_contact
+                  name: Portão dos carros
+                  text: Acionar o portão dos carros?
                 tap_action:
                   action: navigate
-                  navigation_path: /painel-seguranca/camera-07
+                  navigation_path: /house-cameras-pt/camera-07
                 hold_action:
                   action: more-info
                   entity: camera.cftv_07_hd
@@ -479,7 +170,7 @@ views:
                 camera_image: camera.cftv_08
                 tap_action:
                   action: navigate
-                  navigation_path: /painel-seguranca/camera-08
+                  navigation_path: /house-cameras-pt/camera-08
                 hold_action:
                   action: more-info
                   entity: camera.cftv_08_hd
@@ -492,11 +183,21 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px)"
             cards: *inside
+      - type: grid
+        column_span: 3
+        cards:
+          # Espaço reservado: cameras-novas
+          - type: custom:reserved-place-card
+            title: Câmeras 09 a 15
+            text: Uma página por câmera e um cartão na área externa ou interna
+            label: A construir
+            grid_options:
+              columns: full
 
   # Rua e portões: o que está fora do lote. 2 colunas em telas comuns, uma
   # fileira de 3 em telas largas ou baixas, uma coluna no celular em pé.
   - title: Área externa
-    path: externa
+    path: outside
     icon: mdi:road-variant
     type: sections
     max_columns: 3
@@ -541,7 +242,7 @@ views:
   # colunas em telas comuns, uma fileira de 5 em telas largas ou baixas, uma
   # coluna no celular em pé.
   - title: Área interna
-    path: interna
+    path: inside
     icon: mdi:home-outline
     type: sections
     max_columns: 3
@@ -595,7 +296,7 @@ views:
   # nova implantação. Isso só esconde a aba: o HA não tem permissão por
   # entidade.
   - title: Gravações
-    path: gravacoes
+    path: recordings
     icon: mdi:history
     type: panel
     cards:
@@ -1725,7 +1426,7 @@ views:
   - title: 01 Portões Frontais
     path: camera-01
     subview: true
-    back_path: /painel-seguranca/cameras
+    back_path: /house-cameras-pt/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -1735,7 +1436,9 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_01_hd
               camera_view: live
               show_name: false
@@ -1743,7 +1446,8 @@ views:
               aspect_ratio: "16:9"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1751,7 +1455,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_01_hd
               camera_view: live
               show_name: false
@@ -1759,7 +1465,8 @@ views:
               aspect_ratio: "2:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1767,7 +1474,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_01_hd
               camera_view: live
               show_name: false
@@ -1775,7 +1484,8 @@ views:
               aspect_ratio: "5:2"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1783,7 +1493,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_01_hd
               camera_view: live
               show_name: false
@@ -1791,7 +1503,8 @@ views:
               aspect_ratio: "3:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1799,7 +1512,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_01_hd
               camera_view: live
               show_name: false
@@ -1807,13 +1522,14 @@ views:
               aspect_ratio: "8:3"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
   - title: 02 Rua Visão Esquerda
     path: camera-02
     subview: true
-    back_path: /painel-seguranca/cameras
+    back_path: /house-cameras-pt/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -1823,7 +1539,9 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_02_hd
               camera_view: live
               show_name: false
@@ -1831,7 +1549,8 @@ views:
               aspect_ratio: "16:9"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1839,7 +1558,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_02_hd
               camera_view: live
               show_name: false
@@ -1847,7 +1568,8 @@ views:
               aspect_ratio: "2:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1855,7 +1577,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_02_hd
               camera_view: live
               show_name: false
@@ -1863,7 +1587,8 @@ views:
               aspect_ratio: "5:2"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1871,7 +1596,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_02_hd
               camera_view: live
               show_name: false
@@ -1879,7 +1606,8 @@ views:
               aspect_ratio: "3:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1887,7 +1615,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_02_hd
               camera_view: live
               show_name: false
@@ -1895,13 +1625,14 @@ views:
               aspect_ratio: "8:3"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
   - title: 03 Rua Visão Direita
     path: camera-03
     subview: true
-    back_path: /painel-seguranca/cameras
+    back_path: /house-cameras-pt/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -1911,7 +1642,9 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_03_hd
               camera_view: live
               show_name: false
@@ -1919,7 +1652,8 @@ views:
               aspect_ratio: "16:9"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1927,7 +1661,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_03_hd
               camera_view: live
               show_name: false
@@ -1935,7 +1671,8 @@ views:
               aspect_ratio: "2:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1943,7 +1680,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_03_hd
               camera_view: live
               show_name: false
@@ -1951,7 +1690,8 @@ views:
               aspect_ratio: "5:2"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1959,7 +1699,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_03_hd
               camera_view: live
               show_name: false
@@ -1967,7 +1709,8 @@ views:
               aspect_ratio: "3:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -1975,7 +1718,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_03_hd
               camera_view: live
               show_name: false
@@ -1983,13 +1728,14 @@ views:
               aspect_ratio: "8:3"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
   - title: 04 Fachada Interna
     path: camera-04
     subview: true
-    back_path: /painel-seguranca/cameras
+    back_path: /house-cameras-pt/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -1999,7 +1745,9 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_04_hd
               camera_view: live
               show_name: false
@@ -2007,7 +1755,8 @@ views:
               aspect_ratio: "16:9"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2015,7 +1764,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_04_hd
               camera_view: live
               show_name: false
@@ -2023,7 +1774,8 @@ views:
               aspect_ratio: "2:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2031,7 +1783,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_04_hd
               camera_view: live
               show_name: false
@@ -2039,7 +1793,8 @@ views:
               aspect_ratio: "5:2"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2047,7 +1802,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_04_hd
               camera_view: live
               show_name: false
@@ -2055,7 +1812,8 @@ views:
               aspect_ratio: "3:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2063,7 +1821,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_04_hd
               camera_view: live
               show_name: false
@@ -2071,13 +1831,14 @@ views:
               aspect_ratio: "8:3"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
   - title: 05 Lateral Interna
     path: camera-05
     subview: true
-    back_path: /painel-seguranca/cameras
+    back_path: /house-cameras-pt/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -2087,7 +1848,9 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_05_hd
               camera_view: live
               show_name: false
@@ -2095,7 +1858,8 @@ views:
               aspect_ratio: "16:9"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2103,7 +1867,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_05_hd
               camera_view: live
               show_name: false
@@ -2111,7 +1877,8 @@ views:
               aspect_ratio: "2:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2119,7 +1886,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_05_hd
               camera_view: live
               show_name: false
@@ -2127,7 +1896,8 @@ views:
               aspect_ratio: "5:2"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2135,7 +1905,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_05_hd
               camera_view: live
               show_name: false
@@ -2143,7 +1915,8 @@ views:
               aspect_ratio: "3:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2151,7 +1924,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_05_hd
               camera_view: live
               show_name: false
@@ -2159,13 +1934,14 @@ views:
               aspect_ratio: "8:3"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
   - title: 06 Fundos
     path: camera-06
     subview: true
-    back_path: /painel-seguranca/cameras
+    back_path: /house-cameras-pt/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -2175,7 +1951,9 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_06_hd
               camera_view: live
               show_name: false
@@ -2183,7 +1961,8 @@ views:
               aspect_ratio: "16:9"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2191,7 +1970,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_06_hd
               camera_view: live
               show_name: false
@@ -2199,7 +1980,8 @@ views:
               aspect_ratio: "2:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2207,7 +1989,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_06_hd
               camera_view: live
               show_name: false
@@ -2215,7 +1999,8 @@ views:
               aspect_ratio: "5:2"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2223,7 +2008,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_06_hd
               camera_view: live
               show_name: false
@@ -2231,7 +2018,8 @@ views:
               aspect_ratio: "3:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2239,7 +2027,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_06_hd
               camera_view: live
               show_name: false
@@ -2247,13 +2037,14 @@ views:
               aspect_ratio: "8:3"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
   - title: 07 Garagem
     path: camera-07
     subview: true
-    back_path: /painel-seguranca/cameras
+    back_path: /house-cameras-pt/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -2263,15 +2054,24 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_07_hd
+              gate:
+                button: button.acionar_portao_da_garagem
+                sensor: sensor.security_access_garage
+                contact: binary_sensor.sensor_portao_garagem_carros_contact
+                name: Portão dos carros
+                text: Acionar o portão dos carros?
               camera_view: live
               show_name: false
               show_state: false
               aspect_ratio: "16:9"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2279,15 +2079,24 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_07_hd
+              gate:
+                button: button.acionar_portao_da_garagem
+                sensor: sensor.security_access_garage
+                contact: binary_sensor.sensor_portao_garagem_carros_contact
+                name: Portão dos carros
+                text: Acionar o portão dos carros?
               camera_view: live
               show_name: false
               show_state: false
               aspect_ratio: "2:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2295,15 +2104,24 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_07_hd
+              gate:
+                button: button.acionar_portao_da_garagem
+                sensor: sensor.security_access_garage
+                contact: binary_sensor.sensor_portao_garagem_carros_contact
+                name: Portão dos carros
+                text: Acionar o portão dos carros?
               camera_view: live
               show_name: false
               show_state: false
               aspect_ratio: "5:2"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2311,15 +2129,24 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_07_hd
+              gate:
+                button: button.acionar_portao_da_garagem
+                sensor: sensor.security_access_garage
+                contact: binary_sensor.sensor_portao_garagem_carros_contact
+                name: Portão dos carros
+                text: Acionar o portão dos carros?
               camera_view: live
               show_name: false
               show_state: false
               aspect_ratio: "3:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2327,21 +2154,30 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_07_hd
+              gate:
+                button: button.acionar_portao_da_garagem
+                sensor: sensor.security_access_garage
+                contact: binary_sensor.sensor_portao_garagem_carros_contact
+                name: Portão dos carros
+                text: Acionar o portão dos carros?
               camera_view: live
               show_name: false
               show_state: false
               aspect_ratio: "8:3"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
   - title: 08 Área Gourmet
     path: camera-08
     subview: true
-    back_path: /painel-seguranca/cameras
+    back_path: /house-cameras-pt/cameras
     type: panel
     cards:
       - type: vertical-stack
@@ -2351,7 +2187,9 @@ views:
               - condition: screen
                 media_query: "(max-width: 599px), (min-height: 501px) and (max-aspect-ratio: 18499/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_08_hd
               camera_view: live
               show_name: false
@@ -2359,7 +2197,8 @@ views:
               aspect_ratio: "16:9"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2367,7 +2206,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 185/100) and (max-aspect-ratio: 21999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_08_hd
               camera_view: live
               show_name: false
@@ -2375,7 +2216,8 @@ views:
               aspect_ratio: "2:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2383,7 +2225,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 22/10) and (max-aspect-ratio: 25999/10000)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_08_hd
               camera_view: live
               show_name: false
@@ -2391,7 +2235,8 @@ views:
               aspect_ratio: "5:2"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2399,7 +2244,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (min-height: 501px) and (min-aspect-ratio: 26/10)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_08_hd
               camera_view: live
               show_name: false
@@ -2407,7 +2254,8 @@ views:
               aspect_ratio: "3:1"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info
           - type: conditional
@@ -2415,7 +2263,9 @@ views:
               - condition: screen
                 media_query: "(min-width: 600px) and (max-height: 500px)"
             card:
-              type: picture-entity
+              type: custom:camera-still-card
+              card: picture-entity
+              label: Foto
               entity: camera.cftv_08_hd
               camera_view: live
               show_name: false
@@ -2423,6 +2273,7 @@ views:
               aspect_ratio: "8:3"
               fit_mode: contain
               tap_action:
-                action: more-info
+                action: fire-dom-event
+                camera_fullscreen: true
               hold_action:
                 action: more-info

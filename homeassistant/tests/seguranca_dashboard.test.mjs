@@ -10,8 +10,8 @@ const yaml = require('js-yaml');
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const SOURCES = {
-  pt: { text: read('../dashboards/seguranca.yaml'), base: '/painel-seguranca' },
-  en: { text: read('../dashboards/en/seguranca.yaml'), base: '/seguranca-en' },
+  pt: { text: read('../dashboards/seguranca.yaml'), base: '/house-cameras-pt' },
+  en: { text: read('../dashboards/en/seguranca.yaml'), base: '/house-cameras' },
 };
 const CHANNELS = ['01', '02', '03', '04', '05', '06', '07', '08'];
 const NAMES = {
@@ -49,7 +49,9 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
   const sectionOf = (view) => {
     assert.equal(view.type, 'sections');
     assert.equal(view.max_columns, 3);
-    assert.equal(view.sections.length, 1);
+    // After the cameras only the places kept for the next ones may follow.
+    for (const section of view.sections.slice(1))
+      for (const card of section.cards) assert.equal(card.type, 'custom:reserved-place-card');
     assert.equal(view.sections[0].column_span, 3);
     for (const card of view.sections[0].cards) assert.equal(card.grid_options.columns, 'full');
     return view.sections[0].cards;
@@ -63,7 +65,9 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
   test(`${language}: every camera card is live video, never a still`, () => {
     assert.ok(cameraCards.length >= CHANNELS.length);
     for (const card of cameraCards) {
-      assert.ok(['picture-entity', 'picture-glance'].includes(card.type), cameraOf(card));
+      // The still card wraps a native one and shows the last picture only until the video opens.
+      const kind = card.type === 'custom:camera-still-card' ? card.card : card.type;
+      assert.ok(['picture-entity', 'picture-glance'].includes(kind), cameraOf(card));
       assert.equal(card.camera_view, 'live', cameraOf(card));
     }
   });
@@ -81,7 +85,7 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
   });
 
   test(`${language}: mosaic tiles carry the channel name beside the NVR label`, () => {
-    for (const card of cameraCards.filter((c) => c.type === 'picture-glance')) {
+    for (const card of cameraCards.filter((c) => (c.card ?? c.type) === 'picture-glance')) {
       const channel = cameraOf(card).slice(-2);
       assert.equal(card.title, `${channel} ${NAMES[channel]}`);
       assert.deepEqual(card.entities, []);
@@ -97,7 +101,7 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
       }
       assert.equal(card.hold_action.action, 'more-info');
       // Holding a mosaic tile enlarges it in HD, with audio where the NVR sends it.
-      if (card.type === 'picture-glance') assert.equal(card.hold_action.entity, `camera.cftv_${channel}_hd`);
+      if ((card.card ?? card.type) === 'picture-glance') assert.equal(card.hold_action.entity, `camera.cftv_${channel}_hd`);
     }
     for (const channel of CHANNELS) {
       const view = byPath.get(`camera-${channel}`);
@@ -119,8 +123,8 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
   });
 
   test(`${language}: area views split street and lot in every layout`, () => {
-    const outside = byPath.get('externa');
-    const inside = byPath.get('interna');
+    const outside = byPath.get('outside');
+    const inside = byPath.get('inside');
     assert.deepEqual(headingsOf(outside).map(([, icon]) => icon), ['mdi:road-variant']);
     assert.deepEqual(headingsOf(inside).map(([, icon]) => icon), ['mdi:home-outline']);
     assert.deepEqual(gridsOf(outside).map((g) => [g.query, g.columns]), [[Q3, 2], [Q4, 3], [QP, 1]]);
@@ -130,7 +134,7 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
   });
 
   test(`${language}: recordings play one NVR hour of the chosen camera`, () => {
-    const view = byPath.get('gravacoes');
+    const view = byPath.get('recordings');
     assert.equal(view.type, 'panel');
     const stack = view.cards[0].cards;
     assert.equal(stack[0].type, 'heading');
@@ -165,6 +169,6 @@ for (const [language, { text, base }] of Object.entries(SOURCES)) {
 }
 
 test('the English copy links only to English views', () => {
-  assert.doesNotMatch(SOURCES.en.text, /\/painel-seguranca\b/);
-  assert.match(SOURCES.en.text, /back_path: \/seguranca-en\/cameras/);
+  assert.doesNotMatch(SOURCES.en.text, /\/house-cameras-pt\b/);
+  assert.match(SOURCES.en.text, /back_path: \/house-cameras\/cameras/);
 });

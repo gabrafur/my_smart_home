@@ -1,22 +1,25 @@
-# Painel Segurança: câmeras ao vivo
+# Painel Câmeras: câmeras ao vivo
 
 [Português (principal)](SEGURANCA_CAMERAS.md) · [English](SEGURANCA_CAMERAS.en.md)
 
-O painel **Segurança** (barra lateral, `/painel-seguranca`) mostra as câmeras
-do CFTV ao vivo, pelo NVR. A cópia em inglês, **Security**
-(`/seguranca-en`), é só para administradores, como as demais cópias
+> Instalado em 02/01/2027: telas, cartões e leituras. As partes do Node-RED descritas aqui entram em instalações próprias;
+> até lá, os quadros delas mostram que ainda não há leitura.
+
+O painel **Câmeras** (barra lateral, `/house-cameras-pt`) mostra as câmeras
+do CFTV ao vivo, pelo NVR. A cópia em inglês, **Cameras**
+(`/house-cameras`), é só para administradores, como as demais cópias
 (veja [DASHBOARDS.md](DASHBOARDS.md)). A fonte é
 `homeassistant/dashboards/seguranca.yaml`. A cópia em inglês é gerada por
 `node scripts/dashboard-i18n.mjs`.
 
 ## Acessos e estado
 
-A Home abre sem vídeo. Use Visão geral, Acessos ou Câmeras. Alarme e presença mantém a rota anterior.
-System usa os links em inglês para diagnóstico. Preserve as duas rotas em storage e a visibilidade existente
+Este painel tem só câmeras e gravações. Portões, acessos, alarme e gravador ficam em Casa › Segurança
+(`/house-home-pt/security`), para onde o System aponta. Os botões dos portões ficam só no Início. A Home abre sem vídeo. Preserve as duas rotas em storage e a visibilidade existente
 de Gravações pelo caminho da vista, mesmo se mudar a ordem. Nunca substitua o painel ativo por uma exportação
 YAML sem o filtro de usuários.
 
-O painel lê `sensor.security_overview` em MQTT nodered/security/summary com validade de 120 s.
+Casa e System leem `sensor.security_overview` em MQTT nodered/security/summary com validade de 120 s.
 A disponibilidade do rádio é um dado separado do Zigbee2MQTT. No TS0203, rádio online sem valor de contato
 significa posição desconhecida. Compare a publicação do dispositivo e o histórico do HA na próxima transição natural.
 Só um informe recente do contato no HA permite mostrar fechado ou não fechado. A hora do informe não comprova
@@ -31,6 +34,8 @@ O monitor Zigbee trata a queda do rádio. Uma lacuna acima de 90 s reinicia a co
 Confira estados e histórico separados de `sensor.security_access_*` após a revisão normal de exposição da Eva.
 Valide pelo MCP e por recibos independentes antes de afirmar entrega. Para incluir outro acesso, revise fonte,
 política, tópico do rádio, estado publicado, nomes, prazos e simulação isolada nos dois idiomas.
+Porta principal e porta lateral (600 s) e os dois quartos (0, sem aviso de aberto) já estão na política em
+`future_contacts`: entram sozinhos quando o contato existir no HA com o nome previsto ([DASHBOARDS.md](DASHBOARDS.md)).
 Mantenha os nomes das câmeras alinhados ao gravador.
 
 ## Arquitetura
@@ -105,13 +110,43 @@ Nenhuma aba rola nessas telas.
   não cobre o rótulo que o NVR grava no canto direito do vídeo. Enquanto o
   vídeo carrega, o nome já identifica o bloco.
 - **Tocar** abre a vista individual em HD; a seta volta ao mosaico.
-  **Manter pressionado** abre o diálogo nativo já no fluxo HD, com tela
-  cheia, picture-in-picture e som.
+  **Manter pressionado** abre o diálogo nativo já no fluxo HD, com
+  picture-in-picture e som.
+- **Tela cheia num toque (dono, 30/12/2026).** O botão no canto de cada bloco,
+  ou um toque no vídeo da vista individual, abre a tela cheia já com a imagem
+  do bloco e troca para o HD quando ele começa. No iPhone, que não oferece
+  tela cheia para páginas, o vídeo ocupa a página inteira.
+- **Portão na câmera da garagem (dono, 31/12/2026).** A página da câmera 07 e a
+  tela cheia dela, aberta de qualquer painel, mostram se o portão dos carros
+  está aberto ou fechado e o botão **Abrir ou fechar**. Ele aciona o mesmo
+  botão do Início, sempre com pergunta, um pedido por confirmação, e avisa se a
+  imagem ainda não é ao vivo. O bloco do mosaico fica sem botão, para um toque
+  sem querer só abrir a câmera. O relé não aparece em nenhuma tela.
 - **Vista individual** e **Gravações** usam `panel`, para o vídeo usar a
   largura toda. A proporção do cartão segue a da tela (16:9 em telas comuns
   até 3:1 ou 4:1 em monitores largos e no celular deitado), e o vídeo fica
   inteiro (`fit_mode: contain`), com faixas laterais quando a tela é mais
   larga que o vídeo.
+
+## Foto enquanto o vídeo abre
+
+Cada câmera mostra a última foto até o vídeo começar, no Início e no painel
+Câmeras (dono, 30/12/2026).
+
+- O grupo 7 da aba `monitoramento_cftv` pede `camera.snapshot` do fluxo
+  secundário a cada 15 minutos, uma câmera a cada 10 s, só com o NVR
+  respondendo. Se uma rodada falhar, a foto seguinte ainda chega a tempo.
+- O arquivo é um só por câmera, em `/media/cameras`, dentro do contêiner. Some
+  quando o contêiner é recriado, não vai para backup nem para o Git e só abre
+  para quem entrou no Home Assistant.
+- `custom:camera-still-card` envolve o cartão nativo. A foto traz sempre
+  “Foto · há N min” e não aparece com 30 minutos ou mais, pela hora do
+  servidor.
+- A foto depende do go2rtc. Se `camera_proxy` responder 500, o go2rtc está no
+  defeito de partida ([home-assistant/core 196147](https://github.com/home-assistant/core/issues/196147)):
+  o grupo 8 da aba o recarrega 60 s após o Home Assistant iniciar. Confira uma
+  câmera com resposta 200 antes de aceitar as fotos.
+- Grave só o fluxo secundário e não amplie o histórico: isto não é gravação.
 
 ## Gravações
 
@@ -155,8 +190,8 @@ entrou no ar sem reiniciar o HA.
 
 - Para atualizar: edite `seguranca.yaml`, rode
   `node scripts/dashboard-i18n.mjs` e o teste, e publique o JSON de cada
-  idioma com `lovelace/config/save` (`url_path` `painel-seguranca` e
-  `seguranca-en`).
+  idioma com `lovelace/config/save` (`url_path` `house-cameras-pt` e
+  `house-cameras`).
 - **Não registre** esses `url_path` em `configuration.yaml` enquanto as
   cópias storage existirem: o HA recusaria o painel duplicado. Para migrar
   para YAML, apague antes os dois painéis storage.
@@ -172,6 +207,9 @@ O Raspberry 5 atende a casa. Leituras de 20 s com `/proc`, `ss` e
 | Mosaico com 7 canais | ~3% de um núcleo | 7 (uma por canal) | ~1,6 Mbit/s |
 | Uma vista HD (H.265 4 MP) | ~2% de um núcleo | 1 | ~9,6 Mbit/s |
 
+- O Início do painel Casa mostra quatro prévias ao vivo (01, 04, 07 e 06) no fluxo secundário. Pela tabela, a carga esperada é
+  de cerca de 1 Mbit/s, quatro sessões e quatro `ffmpeg` (~170 MB no total) enquanto a tela estiver aberta, e zero depois. É
+  uma estimativa: meça na implantação. Um tablet sempre no Início mantém essa carga.
 - Com a página aberta, o go2rtc do HA abre também um `ffmpeg` por canal para
   oferecer áudio Opus. Ele lê o restream local (127.0.0.1), não o NVR, e usa
   cerca de 43 MB e 0,2% de CPU cada. Esse comportamento é do HA e não é
@@ -179,6 +217,21 @@ O Raspberry 5 atende a casa. Leituras de 20 s com `/proc`, `ss` e
 - Ao sair da vista HD, o go2rtc fecha a conexão principal em cerca de 30 s.
   Com o painel fechado, ficam 0 sessões RTSP, nenhum `ffmpeg` e 0% de CPU
   do go2rtc.
+
+### Demora para abrir
+
+Medido em 30/12/2026, no Chrome do PC: mosaico de 12 a 17 s e HD em cerca de
+10 s. O caminho rápido (WebRTC) estava recusado em todas as câmeras com
+“Stream source is not supported by go2rtc”, e o vídeo caía no HLS.
+
+É um defeito do Home Assistant
+([196147](https://github.com/home-assistant/core/issues/196147)): ao subir, ele
+lê os formatos do go2rtc antes de o servidor terminar de carregar, e a lista
+fica incompleta até a integração ser recarregada. O grupo 8 da aba
+`monitoramento_cftv` recarrega só a integração go2rtc 60 s depois que o Home
+Assistant sobe e 5 min depois que o Node-RED sobe. Recarregar ainda não foi
+testado nesta casa: na implantação, meça antes e depois. Retire o grupo quando
+o defeito for corrigido.
 
 ## Limitações
 
@@ -230,6 +283,17 @@ A fonte é a integração nativa **Ping (ICMP)** do Home Assistant:
   respondem ao Ping do Home Assistant. Sem a entidade, o canal fica
   `unknown` e não gera aviso. O ICMP mostra que a câmera está na rede, não que
   o NVR está gravando aquele canal.
+
+- **Tempo de resposta:** a mesma integração mede cada aparelho. O fluxo lê
+  `sensor.cftv_<nvr|NN>_round_trip_time_average` e `_packet_loss` e publica em
+  `recorder.speeds`: `fast`, `slow` (acima de `ping_slow_ms`, 100 ms), `loss`
+  (perda de `ping_loss_pct`, 20%, ou mais), `offline`, `unmeasured` ou
+  `unknown`. O cartão `custom:camera-ping-card`, na aba Segurança do Início,
+  mostra isso em palavras, um aparelho por linha. Não gera aviso.
+- **Para medir:** a integração cria esses sensores desativados. Ative a média e
+  a perda de pacotes do NVR, renomeie para `sensor.cftv_nvr_*` e crie uma
+  entrada de Ping por câmera, com o endereço que o NVR mostra. Sem isso, a linha
+  diz “Ainda sem medição”.
 
 ### Decisão
 

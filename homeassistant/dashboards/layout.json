@@ -1,0 +1,910 @@
+{
+  "approved": "2026-12-30",
+  "pages": {
+    "casa.yaml": {
+      "home": [
+        "Segurança",
+        "Carro",
+        "Câmeras",
+        "Ar-condicionado",
+        "Cômodos",
+        "Toque no nome para abrir e no ícone para ligar",
+        "Falar na Alexa"
+      ],
+      "rooms": [
+        "Escritório",
+        "Quarto principal",
+        "Salas",
+        "Agenda da casa",
+        "Garagem e área externa",
+        "Aspirador",
+        "Comedouro dos cachorros"
+      ],
+      "garden": [
+        "Terra dos jardins",
+        "Irrigação",
+        "Luzes dos jardins",
+        "Luzes da área gourmet"
+      ],
+      "security": [
+        "Portas, portões e janelas",
+        "Alarme",
+        "Gravador",
+        "Aberturas e gravador · 3 dias"
+      ]
+    },
+    "vehicle_primary.yaml": {
+      "overview": [
+        "Estado",
+        "Quilometragem",
+        "Último estacionamento e viagens",
+        "Ações e alertas"
+      ],
+      "fuel": [
+        "Combustível agora",
+        "Este mês, o anterior e a média de 6"
+      ],
+      "details": [
+        "Viagens",
+        "Histórico",
+        "Diagnóstico"
+      ]
+    },
+    "seguranca.yaml": {
+      "cameras": [
+        "Área externa",
+        "Área interna"
+      ],
+      "outside": [
+        "Área externa"
+      ],
+      "inside": [
+        "Área interna"
+      ],
+      "recordings": [
+        "Gravações"
+      ],
+      "camera-01": [],
+      "camera-02": [],
+      "camera-03": [],
+      "camera-04": [],
+      "camera-05": [],
+      "camera-06": [],
+      "camera-07": [],
+      "camera-08": []
+    },
+    "energia.yaml": {
+      "energy": [
+        "Atenção",
+        "Agora",
+        "Este mês, o anterior e a média de 6",
+        "Hoje e a média, hora a hora",
+        "Consumo",
+        "Comparação das fases",
+        "Medidor",
+        "Potência por fase por hora · 24 h"
+      ],
+      "protection": [
+        "Chave geral",
+        "Zerar contadores",
+        "Limites de proteção"
+      ],
+      "history": [
+        "Consumo por dia · 60 dias",
+        "Comandos, limites e avisos · 30 dias",
+        "Energia por fase · 30 dias",
+        "Potência por hora · 3 dias",
+        "Corrente por hora · 3 dias",
+        "Tensão por hora · 3 dias",
+        "Fator de potência por hora · 3 dias",
+        "Frequência por hora · 3 dias",
+        "Temperatura do medidor por hora · 3 dias",
+        "Potência média por dia · 1 ano"
+      ]
+    },
+    "sistema.yaml": {
+      "health": [
+        "Pede atenção",
+        "Serviços",
+        "Servidor",
+        "Backups e restauração",
+        "Diagnóstico de segurança",
+        "Claude, Codex e RTX",
+        "Comandos"
+      ],
+      "server": [
+        "Energia e refrigeração",
+        "Processamento",
+        "Memória",
+        "Ar de emergência",
+        "Rotinas",
+        "Revisão semanal",
+        "Detalhes técnicos"
+      ],
+      "disks": [
+        "Saúde do SSD (SMART)",
+        "Armazenamento",
+        "Disco do sistema",
+        "Eventos desde o boot",
+        "Docker no disco",
+        "Sem uso, para revisar",
+        "Host e Home Assistant",
+        "Backups no disco",
+        "Temporários fora do repositório"
+      ],
+      "readings": [
+        "Diagnóstico das leituras",
+        "Histórico"
+      ],
+      "network-backups": [
+        "Conectividade",
+        "Roteador e Wi-Fi",
+        "Rede de convidados",
+        "Alexa",
+        "Backups",
+        "Rede do Raspberry",
+        "Detalhes técnicos"
+      ],
+      "ai-connections": [
+        "Eva: ChatGPT Dots e Claude Duet",
+        "Conectores",
+        "Claude e Claude Duet",
+        "ChatGPT e Dots",
+        "O que a Eva lê",
+        "Funções",
+        "Quedas recentes",
+        "MCPs e cofre",
+        "Raspberry · Projetos e serviços",
+        "Cofre Bitwarden"
+      ],
+      "updates": [
+        "Atualizações"
+      ],
+      "monitor-readings": [
+        "Detalhes das leituras"
+      ],
+      "zigbee": [
+        "Rede em números",
+        "Rede Zigbee",
+        "Mapa da rede",
+        "Aparelhos da rede",
+        "Sinal por aparelho · 7 dias",
+        "Quedas da rede · 7 dias",
+        "Registro do Zigbee2MQTT"
+      ],
+      "batteries": [
+        "Nobreak",
+        "Aparelhos"
+      ],
+      "claude": [
+        "Limite oficial do plano",
+        "Tendência da janela semanal",
+        "Alertas",
+        "Uso registrado neste computador"
+      ],
+      "codex": [
+        "Limite oficial do plano",
+        "Última leitura recebida",
+        "Alertas",
+        "Tendência da janela semanal",
+        "Uso registrado neste computador"
+      ],
+      "computers": [
+        "Computadores de trabalho"
+      ],
+      "rtx": [
+        "Agora",
+        "Evolução do contexto",
+        "Resultado de hoje · UTC",
+        "Execuções recentes",
+        "Total acumulado",
+        "Amostras da GPU"
+      ],
+      "help": [
+        "Codex",
+        "RTX 4070"
+      ],
+      "backlog": []
+    },
+    "location.yaml": {
+      "map": [
+        "Live locations",
+        "Who is where",
+        "Location in use",
+        "Source health"
+      ]
+    }
+  },
+  "home_cards": {
+    "Segurança": 6,
+    "Carro": 7,
+    "Câmeras": 2,
+    "Ar-condicionado": 4,
+    "Cômodos": 10,
+    "Falar na Alexa": 9
+  },
+  "addresses": {
+    "chat-assistants": "chat.yaml",
+    "house-car-pt": "vehicle_primary.yaml",
+    "house-home-pt": "casa.yaml",
+    "house-home": "en/casa.yaml",
+    "house-car": "en/vehicle_primary.yaml",
+    "house-system": "en/sistema.yaml",
+    "house-energy": "en/energia.yaml",
+    "house-energy-pt": "energia.yaml"
+  },
+  "placement": [
+    {
+      "what": "Sensor Zigbee de presença ou movimento",
+      "what_en": "Zigbee presence or motion sensor",
+      "dashboard": "casa.yaml",
+      "view": "security",
+      "sections": [],
+      "automatic": [
+        "occupancy",
+        "motion",
+        "presence",
+        "moving"
+      ],
+      "how": "Entra sozinho em Presença",
+      "how_en": "Enters Presence by itself"
+    },
+    {
+      "what": "Sensor Zigbee de fumaça, gás, vazamento ou vibração",
+      "what_en": "Zigbee smoke, gas, leak or vibration sensor",
+      "dashboard": "casa.yaml",
+      "view": "security",
+      "sections": [],
+      "automatic": [
+        "smoke",
+        "gas",
+        "carbon_monoxide",
+        "moisture",
+        "heat",
+        "safety",
+        "vibration"
+      ],
+      "how": "Entra sozinho em Fumaça, gás e vazamento",
+      "how_en": "Enters Smoke, gas and leaks by itself"
+    },
+    {
+      "what": "Sensor Zigbee de porta ou janela",
+      "what_en": "Zigbee door or window sensor",
+      "dashboard": "casa.yaml",
+      "view": "security",
+      "sections": [],
+      "automatic": [
+        "door",
+        "window",
+        "opening",
+        "garage_door"
+      ],
+      "how": "Os cinco previstos entram no lugar com o nome; outro nome entra em Outras portas e janelas",
+      "how_en": "The five planned ones fill their named place; any other name enters Other doors and windows"
+    },
+    {
+      "what": "Sensor Zigbee de temperatura, umidade, luz ou ar",
+      "what_en": "Zigbee temperature, humidity, light or air sensor",
+      "dashboard": "casa.yaml",
+      "view": "rooms",
+      "sections": [],
+      "automatic": [
+        "temperature",
+        "humidity",
+        "illuminance",
+        "carbon_dioxide",
+        "pm25",
+        "volatile_organic_compounds"
+      ],
+      "how": "Entra sozinho em Ambiente",
+      "how_en": "Enters Climate and light by itself"
+    },
+    {
+      "what": "Sensor Zigbee de terra",
+      "what_en": "Zigbee soil sensor",
+      "dashboard": "casa.yaml",
+      "view": "garden",
+      "sections": [
+        "Terra dos jardins"
+      ],
+      "how": "Entra sozinho, com umidade, temperatura e luz do mesmo aparelho",
+      "how_en": "Enters by itself, with moisture, temperature and light of the same device"
+    },
+    {
+      "what": "Irrigador ou válvula de água",
+      "what_en": "Sprinkler or water valve",
+      "dashboard": "casa.yaml",
+      "view": "garden",
+      "sections": [
+        "Irrigação"
+      ],
+      "how": "Nos espaços reservados, com confirmação; dias, horários e decisão ficam no Node-RED",
+      "how_en": "In the reserved places, with confirmation; days, times and decisions stay in Node-RED"
+    },
+    {
+      "what": "Luz do jardim ou da área gourmet",
+      "what_en": "Garden or gourmet area light",
+      "dashboard": "casa.yaml",
+      "view": "garden",
+      "sections": [
+        "Luzes dos jardins",
+        "Luzes da área gourmet"
+      ],
+      "how": "Entra sozinha pela área dela; relé e tomada precisam da etiqueta Painel dos cômodos",
+      "how_en": "Enters by its area; a relay or plug needs the label Painel dos cômodos"
+    },
+    {
+      "what": "Aparelho Zigbee de qualquer tipo",
+      "what_en": "Zigbee device of any kind",
+      "dashboard": "sistema.yaml",
+      "view": "zigbee",
+      "sections": [
+        "Aparelhos da rede",
+        "Mapa da rede"
+      ],
+      "how": "Entra sozinho na lista e no mapa; relé de portão só na contagem",
+      "how_en": "Enters the list and the map by itself; a gate relay only in the count"
+    },
+    {
+      "what": "Bateria de aparelho Zigbee",
+      "what_en": "Battery of a Zigbee device",
+      "dashboard": "sistema.yaml",
+      "view": "batteries",
+      "sections": [],
+      "automatic": [
+        "battery"
+      ],
+      "how": "Entra sozinha em Outros sensores Zigbee",
+      "how_en": "Enters Other Zigbee sensors by itself"
+    },
+    {
+      "what": "Luz, ar, ventilador, TV ou outro aparelho de um cômodo",
+      "what_en": "Light, air conditioner, fan, TV or other device of a room",
+      "dashboard": "casa.yaml",
+      "view": "rooms",
+      "sections": [
+        "Escritório",
+        "Quarto principal",
+        "Salas",
+        "Garagem e área externa"
+      ],
+      "by_area": [
+        "light",
+        "climate",
+        "fan",
+        "humidifier",
+        "media_player",
+        "vacuum"
+      ],
+      "how": "Entra sozinho no cômodo da área dele; cômodo novo ganha o próprio nome no fim da aba",
+      "how_en": "Enters the room of its area by itself; a new room gets its own name at the end of the tab"
+    },
+    {
+      "what": "Relé, tomada ou interruptor de um cômodo",
+      "what_en": "Relay, plug or switch of a room",
+      "dashboard": "casa.yaml",
+      "view": "rooms",
+      "sections": [
+        "Escritório",
+        "Quarto principal",
+        "Salas",
+        "Garagem e área externa"
+      ],
+      "by_area": [
+        "switch"
+      ],
+      "how": "Entra sozinho depois da etiqueta Painel dos cômodos; nunca a relé de portão",
+      "how_en": "Enters by itself after the label Painel dos cômodos; never to a gate relay"
+    },
+    {
+      "what": "TV, som ou outro aparelho da sala",
+      "what_en": "TV, sound or other living-room device",
+      "dashboard": "casa.yaml",
+      "view": "rooms",
+      "sections": [
+        "Salas"
+      ],
+      "how": "No espaço reservado de TV e som",
+      "how_en": "In the reserved TV and sound place"
+    },
+    {
+      "what": "Ar-condicionado no Início",
+      "what_en": "Air conditioner on Home",
+      "dashboard": "casa.yaml",
+      "view": "home",
+      "sections": [
+        "Ar-condicionado"
+      ],
+      "how": "Só com pedido do proprietário, no mesmo cartão dos outros",
+      "how_en": "Only at the owner's request, in the same card as the others"
+    },
+    {
+      "what": "Portão, fechadura ou botão de acesso",
+      "what_en": "Gate, lock or access button",
+      "dashboard": "casa.yaml",
+      "view": "security",
+      "sections": [
+        "Portas, portões e janelas"
+      ],
+      "how": "No acesso que ele comanda; relé nunca aparece",
+      "how_en": "In the access it operates; the relay never shows"
+    },
+    {
+      "what": "Alarme, sirene, fumaça ou luz de alarme",
+      "what_en": "Alarm, siren, smoke or alarm light",
+      "dashboard": "casa.yaml",
+      "view": "security",
+      "sections": [
+        "Alarme"
+      ],
+      "how": "Em Acionar o alarme, com confirmação, e na linha do Início; quem dispara é o Node-RED",
+      "how_en": "In Set off the alarm, with confirmation, and in the row on Home; Node-RED sets it off"
+    },
+    {
+      "what": "Câmera",
+      "what_en": "Camera",
+      "dashboard": "seguranca.yaml",
+      "view": "cameras",
+      "sections": [
+        "Área externa",
+        "Área interna"
+      ],
+      "how": "Cartão com última foto e tela cheia, mais uma página própria",
+      "how_en": "Card with the last picture and full screen, plus its own page"
+    },
+    {
+      "what": "Aspirador ou comedouro",
+      "what_en": "Vacuum or feeder",
+      "dashboard": "casa.yaml",
+      "view": "rooms",
+      "sections": [
+        "Aspirador",
+        "Comedouro dos cachorros"
+      ],
+      "how": "Função nova entra na seção do aparelho",
+      "how_en": "A new function goes in the section of the device"
+    },
+    {
+      "what": "Agenda ou evento da casa",
+      "what_en": "House schedule or event",
+      "dashboard": "casa.yaml",
+      "view": "rooms",
+      "sections": [
+        "Agenda da casa"
+      ],
+      "how": "No calendário Casa",
+      "how_en": "In the Casa calendar"
+    },
+    {
+      "what": "Leitura ou comando do carro",
+      "what_en": "Car reading or command",
+      "dashboard": "vehicle_primary.yaml",
+      "view": "overview",
+      "sections": [
+        "Estado",
+        "Quilometragem",
+        "Ações e alertas"
+      ],
+      "how": "Estado e comando na visão geral; comparações em Combustível; viagens com mapa e histórico em Detalhes",
+      "how_en": "State and command in the overview; comparisons in Fuel; trips with a map and history in Details"
+    },
+    {
+      "what": "Medida de energia",
+      "what_en": "Energy reading",
+      "dashboard": "energia.yaml",
+      "view": "energy",
+      "sections": [
+        "Agora",
+        "Consumo",
+        "Comparação das fases",
+        "Medidor"
+      ],
+      "how": "Valor atual aqui; histórico na aba Histórico",
+      "how_en": "Current value here; history in the History tab"
+    },
+    {
+      "what": "Comando que corta a energia",
+      "what_en": "Command that cuts the power",
+      "dashboard": "energia.yaml",
+      "view": "protection",
+      "sections": [
+        "Chave geral",
+        "Limites de proteção"
+      ],
+      "how": "Só na página separada, com confirmação",
+      "how_en": "Only on the separate page, with confirmation"
+    },
+    {
+      "what": "Pessoa ou localização",
+      "what_en": "Person or location",
+      "dashboard": "location.yaml",
+      "view": "map",
+      "sections": [
+        "Live locations",
+        "Who is where"
+      ],
+      "how": "No mapa e na lista ao lado",
+      "how_en": "On the map and in the list beside it"
+    },
+    {
+      "what": "Serviço, integração ou conexão",
+      "what_en": "Service, integration or connection",
+      "dashboard": "sistema.yaml",
+      "view": "health",
+      "sections": [
+        "Serviços"
+      ],
+      "how": "Um tile com o estado; detalhes em Rede e backups",
+      "how_en": "One tile with the state; details in Network and backups"
+    },
+    {
+      "what": "Conexão ou aparelho da Alexa",
+      "what_en": "Alexa connection or device",
+      "dashboard": "sistema.yaml",
+      "view": "network-backups",
+      "sections": [
+        "Alexa"
+      ],
+      "how": "Alto-falante entra sozinho na contagem; o tile de Serviços leva até lá",
+      "how_en": "A speaker enters the count by itself; the Services tile leads there"
+    },
+    {
+      "what": "Rede de convidados",
+      "what_en": "Guest network",
+      "dashboard": "sistema.yaml",
+      "view": "network-backups",
+      "sections": [
+        "Rede de convidados"
+      ],
+      "how": "Sempre com hora para desligar; quem decide e confirma é o Node-RED",
+      "how_en": "Always with an hour to turn off; Node-RED decides and confirms"
+    },
+    {
+      "what": "Atualização ou versão",
+      "what_en": "Update or version",
+      "dashboard": "sistema.yaml",
+      "view": "updates",
+      "sections": [
+        "Atualizações"
+      ],
+      "how": "Uma linha com situação, versão e hora",
+      "how_en": "One line with status, version and time"
+    },
+    {
+      "what": "Backup ou restauração",
+      "what_en": "Backup or restore",
+      "dashboard": "sistema.yaml",
+      "view": "network-backups",
+      "sections": [
+        "Backups"
+      ],
+      "how": "Resultado e hora da última execução",
+      "how_en": "Result and time of the last run"
+    },
+    {
+      "what": "Leitura ou rotina do Raspberry",
+      "what_en": "Raspberry reading or routine",
+      "dashboard": "sistema.yaml",
+      "view": "server",
+      "sections": [
+        "Processamento",
+        "Memória",
+        "Rotinas"
+      ],
+      "how": "Leitura de disco vai para a aba Discos",
+      "how_en": "A disk reading goes to the Disks tab"
+    },
+    {
+      "what": "Uso do Claude",
+      "what_en": "Claude usage",
+      "dashboard": "sistema.yaml",
+      "view": "claude",
+      "sections": [
+        "Limite oficial do plano",
+        "Alertas"
+      ],
+      "how": "O limite vale para a conta toda; os tokens são só deste servidor",
+      "how_en": "The limit covers the whole account; the tokens are only from this server"
+    },
+    {
+      "what": "Computador de trabalho",
+      "what_en": "Work computer",
+      "dashboard": "sistema.yaml",
+      "view": "computers",
+      "sections": [
+        "Computadores de trabalho"
+      ],
+      "how": "Na lista privada do Node-RED, até três; o quadro mostra sozinho",
+      "how_en": "In the private Node-RED list, up to three; the card shows it by itself"
+    },
+    {
+      "what": "Uso do Codex ou da RTX",
+      "what_en": "Codex or RTX usage",
+      "dashboard": "sistema.yaml",
+      "view": "codex",
+      "sections": [
+        "Limite oficial do plano",
+        "Alertas"
+      ],
+      "how": "A RTX tem aba própria",
+      "how_en": "The RTX has its own tab"
+    },
+    {
+      "what": "Aviso de algo errado ou fora do normal",
+      "what_en": "Warning of something wrong or unusual",
+      "dashboard": "casa.yaml",
+      "view": "home",
+      "sections": [],
+      "how": "Selo ao lado da saudação, só enquanto durar",
+      "how_en": "Badge beside the greeting, only while it lasts"
+    }
+  ],
+  "reserved": [
+    {
+      "id": "botao-garagem-novo",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Novo botão da garagem",
+      "what": "Um toque aciona o portão, como o botão de hoje; aqui ficam a bateria e o sinal",
+      "view": "security",
+      "after": "Portas, portões e janelas"
+    },
+    {
+      "id": "botoes-pedestres",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Dois botões do portão de pedestres",
+      "what": "Um toque abre o portão, como o botão da garagem de hoje; aqui ficam a bateria e o sinal de cada um",
+      "view": "security",
+      "after": "Portas, portões e janelas"
+    },
+    {
+      "id": "modo-ausencia",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Modo de ausência",
+      "what": "Estado e botão com confirmação",
+      "view": "security",
+      "after": "Alarme"
+    },
+    {
+      "id": "alarme-inicio",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Sirene, luzes e fumaça",
+      "what": "Acionar na hora, com confirmação; parar aparece enquanto algo estiver ligado",
+      "view": "home",
+      "after": "Segurança",
+      "card": "alarm-actions-card"
+    },
+    {
+      "id": "alarme-acionar",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Acionar o alarme",
+      "what": "Sirene, luzes e fumaça, na hora ou pelos sensores, sempre com confirmação",
+      "view": "security",
+      "after": "Alarme",
+      "card": "alarm-actions-card"
+    },
+    {
+      "id": "alarme-externo",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Alarme com sensores e sirene",
+      "what": "Sensores e câmeras que vão disparar o alarme; mostra qual deles disparou",
+      "view": "security",
+      "after": "Alarme",
+      "card": "alarm-sources-card"
+    },
+    {
+      "id": "aspirador-agenda",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Agenda do aspirador",
+      "what": "Próxima limpeza e última limpeza",
+      "view": "rooms",
+      "after": "Aspirador"
+    },
+    {
+      "id": "explicacoes",
+      "dashboard": "casa.yaml",
+      "kind": "section",
+      "title": "Por que aconteceu",
+      "what": "Últimas decisões das automações, em uma lista curta",
+      "view": "rooms",
+      "after": "Comedouro dos cachorros"
+    },
+    {
+      "id": "refletor-saida",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Refletor na saída",
+      "what": "Fica ligado até o portão confirmar que fechou",
+      "view": "rooms",
+      "after": "Garagem e área externa"
+    },
+    {
+      "id": "tv-som",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "TV e som",
+      "what": "Controles da TV e da soundbar, e desligamento automático",
+      "view": "rooms",
+      "after": "Salas"
+    },
+    {
+      "id": "gravacao-canais",
+      "dashboard": "casa.yaml",
+      "kind": "section",
+      "title": "Gravação por canal",
+      "what": "Cada canal: gravando ou não, e há quanto tempo",
+      "view": "security",
+      "after": "Gravador"
+    },
+    {
+      "id": "carro-agenda",
+      "dashboard": "vehicle_primary.yaml",
+      "kind": "cards",
+      "title": "Agenda do carro",
+      "what": "Climatização com agenda, recarga e aviso de chuva",
+      "view": "overview",
+      "after": "Último estacionamento e viagens"
+    },
+    {
+      "id": "cameras-novas",
+      "dashboard": "seguranca.yaml",
+      "kind": "section",
+      "title": "Câmeras 09 a 15",
+      "what": "Uma página por câmera e um cartão na área externa ou interna",
+      "view": "cameras",
+      "after": "Área externa"
+    },
+    {
+      "id": "consumo-anormal",
+      "dashboard": "energia.yaml",
+      "kind": "section",
+      "title": "Consumo fora do normal",
+      "what": "Aviso por fase quando o Node-RED acusar; vai para Atenção, no topo",
+      "view": "energy",
+      "after": "Potência por fase por hora · 24 h"
+    },
+    {
+      "id": "nobreak",
+      "dashboard": "sistema.yaml",
+      "kind": "cards",
+      "title": "Nobreak",
+      "what": "Aparece aqui sozinho quando o nobreak for ligado ao Raspberry por USB",
+      "view": "batteries",
+      "after": "Nobreak",
+      "card": "ups-card"
+    },
+    {
+      "id": "quedas",
+      "dashboard": "energia.yaml",
+      "kind": "section",
+      "title": "Quedas e retorno",
+      "what": "Última queda, retorno e duração",
+      "view": "energy",
+      "after": "Potência por fase por hora · 24 h"
+    },
+    {
+      "id": "quedas-historico",
+      "dashboard": "energia.yaml",
+      "kind": "section",
+      "title": "Quedas e retornos · 30 dias",
+      "what": "Linha do tempo das quedas",
+      "view": "history",
+      "after": "Temperatura do medidor por hora · 3 dias"
+    },
+    {
+      "id": "firmware-rede",
+      "dashboard": "sistema.yaml",
+      "kind": "cards",
+      "title": "Firmware da rede e das câmeras",
+      "what": "Roteador, switches, câmeras e versão instalada nos pontos de acesso",
+      "view": "updates",
+      "after": "Atualizações"
+    },
+    {
+      "id": "convidados-omada",
+      "dashboard": "sistema.yaml",
+      "kind": "cards",
+      "title": "Convidados nos pontos de acesso",
+      "what": "A mesma rede nos pontos de acesso Omada, quando houver controlador",
+      "view": "network-backups",
+      "after": "Rede de convidados"
+    },
+    {
+      "id": "assistente-titular",
+      "dashboard": "sistema.yaml",
+      "kind": "cards",
+      "title": "Assistente titular",
+      "what": "Quem está no comando e o sinal de vida",
+      "view": "ai-connections",
+      "after": "MCPs e cofre"
+    },
+    {
+      "id": "religar-raspberry",
+      "dashboard": "sistema.yaml",
+      "kind": "cards",
+      "title": "Religamento remoto",
+      "what": "Último religamento e situação do acionador",
+      "view": "server",
+      "after": "Rotinas"
+    },
+    {
+      "id": "backlog",
+      "dashboard": "sistema.yaml",
+      "kind": "tab",
+      "title": "Backlog",
+      "what": "Todos os itens, com estado, prioridade e busca, só para leitura",
+      "path": "backlog"
+    },
+    {
+      "id": "reconhecimento",
+      "dashboard": "casa.yaml",
+      "kind": "section",
+      "title": "Reconhecimento nas câmeras",
+      "what": "Quem apareceu, em qual câmera e quando",
+      "view": "security",
+      "after": "Gravador"
+    },
+    {
+      "id": "notebooks",
+      "dashboard": "sistema.yaml",
+      "kind": "cards",
+      "title": "Energia dos notebooks",
+      "what": "Suspender, hibernar e acordar, com confirmação",
+      "view": "health",
+      "after": "Comandos"
+    },
+    {
+      "id": "jardim-terra",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Terra dos jardins",
+      "what": "Umidade, temperatura e luz de cada jardim aparecem aqui sozinhas ao parear o sensor",
+      "view": "garden",
+      "after": "Terra dos jardins",
+      "card": "garden-soil-card"
+    },
+    {
+      "id": "irrigacao-comando",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Regar agora",
+      "what": "Ligar e parar cada jardim, com tempo de rega e confirmação; mostra a última rega",
+      "view": "garden",
+      "after": "Irrigação"
+    },
+    {
+      "id": "irrigacao-agenda",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Dias e horários",
+      "what": "Dias da semana, horário e tempo de rega de cada jardim; mostra a próxima",
+      "view": "garden",
+      "after": "Irrigação"
+    },
+    {
+      "id": "irrigacao-sensores",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Rega pela terra",
+      "what": "Rega quando a terra secar, pula se estiver úmida ou for chover, e diz o motivo",
+      "view": "garden",
+      "after": "Irrigação"
+    },
+    {
+      "id": "luzes-gourmet",
+      "dashboard": "casa.yaml",
+      "kind": "cards",
+      "title": "Luzes da área gourmet",
+      "what": "Aparecem aqui sozinhas quando a luz estiver na Área gourmet do Home Assistant",
+      "view": "garden",
+      "after": "Luzes da área gourmet",
+      "card": "new-in-room-card"
+    }
+  ]
+}

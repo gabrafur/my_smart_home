@@ -1,0 +1,5 @@
+# Uso do Claude (dono, 31/12/2026). O Node-RED (uso_claude) lê, decide e avisa; aqui fica só o interruptor do aviso.
+input_boolean:
+  claude_alertas_iphone:
+    name: Alertas do Claude no dispositivo de mobile_primary
+    icon: mdi:cellphone-message

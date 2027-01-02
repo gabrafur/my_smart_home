@@ -201,7 +201,7 @@ class BackupResultsStatusTest(unittest.TestCase):
         # 11/12/2026: one row per copy coloured by the producer's result and freshness, dated by the
         # attempt's own timestamp (a reload resets last_changed), with the reason when it did not complete.
         dashboard = (ROOT / "dashboards" / "sistema.yaml").read_text()
-        details = dashboard.split("    path: rede-backups\n", 1)[1].split("    path: baterias\n", 1)[0]
+        details = dashboard.split("    path: network-backups\n", 1)[1].split("    path: batteries\n", 1)[0]
         backups = details.split("            heading: Backups\n", 1)[1].split("      - type: grid", 1)[0]
         self.assertNotIn("last_changed", backups)
         self.assertNotIn("attribute: freshness\n                name:", backups)

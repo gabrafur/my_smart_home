@@ -89,6 +89,7 @@ command_line:
         - board_fan_demand_without_rpm_seconds
         - board_fan_recovery_pending
         - projects_mcp
+        - host_packages
         - kernel_storage_status
         - kernel_storage_reason
         - kernel_storage_complete
@@ -189,6 +190,7 @@ command_line:
         - storage_maintenance_snapshot_at
         - storage_maintenance_recorder_percent
         - external_temporary_review
+        - unused_files
         - network_interface
         - network_operstate
         - network_ip
@@ -469,6 +471,35 @@ template:
           socket: >-
             {% from 'raspberry_health.jinja' import fresh_health_sample %}
             {{ (fresh_health_sample | as_function)('projects_mcp').get('socket') }}
+
+      # Contagem que o próprio DietPi faz todo dia; sem conferência recente fica indisponível, nunca zero.
+      # Sem marcador ele só diz que nada foi marcado: o estado fica desconhecido, com o motivo no atributo.
+      - name: Raspberry Host Packages
+        unique_id: raspberry_host_packages
+        icon: mdi:package-variant
+        state: >-
+          {% from 'raspberry_health.jinja' import fresh_health_sample %}
+          {{ (fresh_health_sample | as_function)('host_packages').get('pending') }}
+        availability: >-
+          {% from 'raspberry_health.jinja' import fresh_health_sample %}
+          {% set own = (fresh_health_sample | as_function)('host_packages') %}
+          {{ own.get('pending') is number or own.get('reason') in ('package_marker_absent', 'package_count_deferred') }}
+        attributes:
+          reason: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('host_packages').get('reason') }}
+          checked_at: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('host_packages').get('checked_at') }}
+          dietpi: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('host_packages').get('dietpi') }}
+          dietpi_available: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('host_packages').get('dietpi_available') }}
+          reboot_required: >-
+            {% from 'raspberry_health.jinja' import fresh_health_sample %}
+            {{ (fresh_health_sample | as_function)('host_packages').get('reboot_required') }}
 
       - name: Raspberry Pi Swap Used
         unique_id: raspberry_pi_swap_used
@@ -775,6 +806,22 @@ template:
           observed_at: >-
             {% set review = state_attr('sensor.raspberry_pi_metrics_raw', 'external_temporary_review') or {} %}
             {{ review.get('observed_at') }}
+
+      # What no running system uses, by group (scripts/storage_unused_report.py). Nothing is removed by it.
+      - name: Raspberry Pi Unused Files
+        unique_id: raspberry_pi_unused_files
+        icon: mdi:delete-clock-outline
+        device_class: data_size
+        unit_of_measurement: "GiB"
+        state_class: measurement
+        availability: "{{ (state_attr('sensor.raspberry_pi_metrics_raw', 'unused_files') or {}).get('total_bytes') is number }}"
+        state: >-
+          {% set value = (state_attr('sensor.raspberry_pi_metrics_raw', 'unused_files') or {}).get('total_bytes') %}
+          {{ (value / 1073741824) | round(2) if value is number else none }}
+        attributes:
+          status: "{{ (state_attr('sensor.raspberry_pi_metrics_raw', 'unused_files') or {}).get('status', 'unknown') }}"
+          observed_at: "{{ (state_attr('sensor.raspberry_pi_metrics_raw', 'unused_files') or {}).get('observed_at') }}"
+          groups: "{{ (state_attr('sensor.raspberry_pi_metrics_raw', 'unused_files') or {}).get('groups', {}) }}"
 
       - name: Raspberry Pi External Temporary Allocated
         unique_id: raspberry_pi_external_temporary_allocated

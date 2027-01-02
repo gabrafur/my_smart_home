@@ -3,13 +3,14 @@
 # Regras de desenho (docs/DASHBOARDS.md):
 # - um heading por seção; os cartões abaixo dele não repetem título;
 # - nomes curtos definidos no cartão, sem renomear entidades;
+# - cada controle mora em um lugar; o Início repete só o que se usa todo dia;
 # - toda ação física (portão, alimentar, alarme) confirma ou abre o diálogo
 #   nativo; manutenção do servidor fica no painel Sistema (só administrador);
 # - o carro usa somente as entidades de papel vehicle_primary.
 title: Casa
 views:
   - title: Início
-    path: inicio
+    path: home
     type: sections
     max_columns: 3
     dense_section_placement: true
@@ -53,8 +54,1203 @@ views:
         show_state: true
         tap_action:
           action: navigate
-          navigation_path: /creta-viagens
+          navigation_path: /house-car-pt
+      # Além dos de sempre: consumo agora, e avisos que só aparecem quando há o que ver.
+      - type: entity
+        entity: sensor.kws_306wf_t1_power
+        name: Consumo
+        icon: mdi:flash
+        show_name: true
+        show_state: true
+        tap_action:
+          action: navigate
+          navigation_path: /house-energy-pt
+      - type: entity
+        entity: vacuum.sala_de_estar_robo_aspirador
+        name: Aspirador
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: vacuum.sala_de_estar_robo_aspirador
+            state:
+              - cleaning
+              - paused
+              - returning
+              - error
+        tap_action:
+          action: navigate
+          navigation_path: /house-home-pt/rooms
+      - type: entity
+        entity: calendar.casa
+        name: Agenda da casa
+        show_name: true
+        show_state: true
+        state_content: message
+        visibility:
+          - condition: state
+            entity: calendar.casa
+            state: "on"
+        tap_action:
+          action: navigate
+          navigation_path: /house-home-pt/rooms
+      # Fora do normal (dono, 30/12/2026): cada aviso só aparece enquanto o problema existe e diz desde
+      # quando. A classificação vem dos sensores que já a fazem; 26% repete o limite do aviso semanal de
+      # bateria (até 25%). Tocar abre o detalhe, que todos veem; segurar abre a página, e o painel
+      # Sistema é só do administrador. Azul é atualização disponível.
+      - type: entity
+        entity: sensor.internet_connection_state
+        name: Internet fora do ar
+        icon: mdi:web-off
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.internet_connection_state
+            state_not:
+              - online
+              - checking
+              - recovering
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: binary_sensor.nodered_runtime_incident
+        name: Automações com falha
+        icon: mdi:sitemap-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.nodered_runtime_incident
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/health
+      - type: entity
+        entity: sensor.zigbee_network_state
+        name: Zigbee fora do ar
+        icon: mdi:zigbee
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.zigbee_network_state
+            state_not:
+              - online
+              - checking
+              - recovering
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/zigbee
+      - type: entity
+        entity: sensor.vpn_primary_connection_state
+        name: Tailscale sem conexão
+        icon: mdi:vpn
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.vpn_primary_connection_state
+            state_not:
+              - online
+              - checking
+              - recovering
+              - suppressed_internet
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.vpn_backup_connection_state
+        name: ZeroTier sem conexão
+        icon: mdi:shield-link-variant-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.vpn_backup_connection_state
+            state_not:
+              - online
+              - checking
+              - recovering
+              - suppressed_internet
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.raspberry_pi_health
+        name: Raspberry Pi em estado crítico
+        icon: mdi:alert-octagon-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_pi_health
+            state: critical
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/server
+      - type: entity
+        entity: sensor.raspberry_pi_health
+        name: Raspberry Pi pede atenção
+        icon: mdi:alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_pi_health
+            state_not:
+              - normal
+              - critical
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/server
+      - type: entity
+        entity: binary_sensor.raspberry_pi_system_disk_errors
+        name: Erros no disco do sistema
+        icon: mdi:harddisk-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.raspberry_pi_system_disk_errors
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/disks
+      - type: entity
+        entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+        name: Aviso crítico SMART do SSD
+        icon: mdi:alert-octagon-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/disks
+      - type: entity
+        entity: binary_sensor.kws_306wf_t1_problem
+        name: Medidor de energia com problema
+        icon: mdi:meter-electric-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.kws_306wf_t1_problem
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-energy-pt
+      - type: entity
+        entity: sensor.security_access_garage
+        name: Portão dos carros sem confirmação
+        icon: mdi:shield-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: template
+            value_template: "{{ not (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'on') or (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'garage') or {}).get('position') == 'closed')) }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home-pt/security
+      - type: entity
+        entity: sensor.security_access_pedestrian
+        name: Portão de pedestres sem confirmação
+        icon: mdi:shield-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: template
+            value_template: "{{ not (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'on') or (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'pedestrian') or {}).get('position') == 'closed')) }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home-pt/security
+      - type: entity
+        entity: sensor.security_access_office
+        name: Porta do escritório sem confirmação
+        icon: mdi:shield-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: template
+            value_template: "{{ not (is_state('binary_sensor.sensor_porta_escritorio_contact', 'on') or (is_state('binary_sensor.sensor_porta_escritorio_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'office') or {}).get('position') == 'closed')) }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home-pt/security
+      - type: entity
+        entity: binary_sensor.sensor_porta_principal_contact
+        name: Porta principal
+        icon: mdi:door-open
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: binary_sensor.sensor_porta_principal_contact
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home-pt/security
+      - type: entity
+        entity: binary_sensor.sensor_porta_lateral_contact
+        name: Porta lateral
+        icon: mdi:door-open
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: binary_sensor.sensor_porta_lateral_contact
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home-pt/security
+      - type: entity
+        entity: sensor.tuya_devices_state
+        name: Aparelhos Tuya fora do ar
+        icon: mdi:lan-disconnect
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: confirmed_offline_device_count
+        visibility:
+          - condition: state
+            entity: sensor.tuya_devices_state
+            state: offline
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: switch.refletores_jardim
+        name: Refletores do jardim indisponíveis
+        icon: mdi:light-flood-down
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: switch.refletores_jardim
+            state:
+              - unknown
+              - unavailable
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home-pt/rooms
+      - type: entity
+        entity: sensor.ai_connections_state
+        name: Conexões de IA com problema
+        icon: mdi:robot-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.ai_connections_state
+            state_not:
+              - ok
+              - checking
+              - no_internet
+              - no_vpn
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/ai-connections
+      - type: entity
+        entity: sensor.raspberry_vault_state
+        name: Cofre não está aberto
+        icon: mdi:shield-key-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_vault_state
+            state_not: unlocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/ai-connections
+      - type: entity
+        entity: sensor.backup_result_git
+        name: Cópia no GitHub · falhou
+        icon: mdi:source-branch-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_git
+            state: failed
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_git
+        name: Cópia no GitHub · atenção
+        icon: mdi:source-branch-remove
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_git
+            state_not: failed
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.backup_result_git
+                state_not: confirmed
+              - condition: state
+                entity: sensor.backup_result_git
+                attribute: freshness
+                state_not: fresh
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_offsite
+        name: Cópia externa · falhou
+        icon: mdi:cloud-alert-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_offsite
+            state: failed
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_offsite
+        name: Cópia externa · atenção
+        icon: mdi:cloud-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_offsite
+            state_not: failed
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state_not: confirmed
+              - condition: state
+                entity: sensor.backup_result_offsite
+                attribute: freshness
+                state_not: fresh
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_restore
+        name: Teste de restauração · falhou
+        icon: mdi:backup-restore
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_restore
+            state: failed
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_restore
+        name: Teste de restauração · atenção
+        icon: mdi:backup-restore
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_restore
+            state_not: failed
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state_not: confirmed
+              - condition: state
+                entity: sensor.backup_result_restore
+                attribute: freshness
+                state_not: fresh
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.alexa_health
+        name: Alexa com problema
+        icon: mdi:account-voice-off
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.alexa_health
+            state: offline
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.zigbee_devices
+        name: Aparelhos Zigbee fora do ar
+        icon: mdi:zigbee
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: offline
+        visibility:
+          - condition: template
+            value_template: "{{ state_attr('sensor.zigbee_devices', 'offline') | int(0) > 0 }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/zigbee
+      - type: entity
+        entity: sensor.guest_network
+        name: Rede de convidados aberta
+        icon: mdi:wifi-alert
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.guest_network
+            state:
+              - stuck_on
+              - on_no_end
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.roteador_clientes_conectados
+        name: Roteador sem leitura
+        icon: mdi:router-wireless-off
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.roteador_clientes_conectados
+            state:
+              - unknown
+              - unavailable
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: binary_sensor.cftv_nvr_online
+        name: Gravador fora do ar
+        icon: mdi:video-off-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.cftv_nvr_online
+            state: "off"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.raspberry_pi_system_disk
+        name: Disco do sistema não identificado
+        icon: mdi:harddisk
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_pi_system_disk
+            state: unidentified
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/disks
+      - type: entity
+        entity: sensor.raspberry_pi_storage_health_run
+        name: Verificação do disco falhou
+        icon: mdi:clipboard-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_pi_storage_health_run
+            state:
+              - failed
+              - unknown
+              - unavailable
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/disks
+      - type: entity
+        entity: sensor.backup_last_attempted_automatic_backup
+        name: Backup do HA · falhou
+        icon: mdi:home-assistant
+        color: red
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: event.backup_automatic_backup
+            attribute: event_type
+            state: failed
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.revisao_semanal_da_documentacao
+        name: Revisão semanal não concluiu
+        icon: mdi:file-document-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_finished
+        visibility:
+          - condition: state
+            entity: sensor.revisao_semanal_da_documentacao
+            attribute: last_result
+            state:
+              - failed
+              - stopped
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/server
+      - type: entity
+        entity: sensor.claude_week_available
+        name: Claude perto do limite
+        icon: mdi:gauge-low
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: sensor.claude_usage
+            attribute: week_level
+            state: critical
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/claude
+      - type: entity
+        entity: sensor.codex_limite_disponivel
+        name: Codex perto do limite
+        icon: mdi:gauge-low
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: sensor.codex_nivel_de_alerta
+            state: crítico
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/codex
+      - type: entity
+        entity: sensor.rtx_painel
+        name: RTX sem resposta
+        icon: mdi:expansion-card
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: sensor.rtx_painel
+            state:
+              - Indisponível
+              - Sem sinal
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/rtx
+      - type: entity
+        entity: binary_sensor.vehicle_primary_fuel_low_level
+        name: Combustível baixo
+        icon: mdi:gas-station-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.vehicle_primary_fuel_low_level
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-car-pt
+      - type: entity
+        entity: binary_sensor.vehicle_primary_tire_pressure_all
+        name: Pressão dos pneus
+        icon: mdi:car-tire-alert
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.vehicle_primary_tire_pressure_all
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-car-pt
+      - type: entity
+        entity: binary_sensor.creta_smart_key_battery_warning
+        name: Bateria da chave do carro
+        icon: mdi:key-wireless
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.creta_smart_key_battery_warning
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.vehicle_primary_car_battery_level
+        name: Bateria 12 V baixa
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.vehicle_primary_car_battery_level
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.botao_portao_garagem_battery
+        name: Bateria baixa · botão do portão
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.botao_portao_garagem_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.controlador_ir_battery
+        name: Bateria baixa · controlador IR
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.controlador_ir_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_portao_garagem_carros_battery
+        name: Bateria baixa · portão dos carros
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_portao_garagem_carros_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_portao_entrada_pedestres_battery
+        name: Bateria baixa · portão de pedestres
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_portao_entrada_pedestres_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_escritorio_battery
+        name: Bateria baixa · porta do escritório
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_escritorio_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_principal_battery
+        name: Bateria baixa · porta principal
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_principal_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_lateral_battery
+        name: Bateria baixa · porta lateral
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_lateral_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_quarto_principal_battery
+        name: Bateria baixa · porta do quarto principal
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_quarto_principal_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_janela_quarto_principal_battery
+        name: Bateria baixa · janela do quarto principal
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_janela_quarto_principal_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_quarto_secundario_battery
+        name: Bateria baixa · porta do quarto secundário
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_quarto_secundario_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.atualizacao_dietpi
+        name: Falhou · pacotes do sistema
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_dietpi
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_core
+        name: Falhou · Home Assistant
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_core
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_containers
+        name: Falhou · serviços da casa
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_containers
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_tailscale
+        name: Falhou · Tailscale
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_tailscale
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_vault
+        name: Falhou · cofre
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_vault
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_codex
+        name: Falhou · Codex
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_codex
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.raspberry_host_packages
+        name: Pacotes do sistema esperando
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.raspberry_host_packages
+            above: 0
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.raspberry_host_packages
+        name: Falta reiniciar o Raspberry Pi
+        icon: mdi:restart-alert
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: template
+            value_template: "{{ state_attr('sensor.raspberry_host_packages', 'reboot_required') == true }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.alexa_media_player_update
+        name: Atualizar · Alexa Media
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.alexa_media_player_update
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.kia_uvo_hyundai_bluelink_update
+        name: Atualizar · Kia / Bluelink
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.kia_uvo_hyundai_bluelink_update
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.moni_mobile_alarm_update
+        name: Atualizar · Alarme Moni
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.moni_mobile_alarm_update
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.slzb_mrw10u_core_firmware
+        name: Atualizar · Núcleo SLZB
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.slzb_mrw10u_core_firmware
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.slzb_mrw10u_zigbee_firmware_2
+        name: Atualizar · Rádio Zigbee
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.slzb_mrw10u_zigbee_firmware_2
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
     sections:
+      # Portões (dono, 27/12/2026): situação em cima e botão Acionar embaixo, sempre com confirmação.
       - type: grid
         cards:
           - type: heading
@@ -62,7 +1258,7 @@ views:
             icon: mdi:shield-home-outline
             tap_action:
               action: navigate
-              navigation_path: /painel-seguranca/resumo
+              navigation_path: /house-home-pt/security
           - type: entities
             show_header_toggle: false
             state_color: true
@@ -71,11 +1267,9 @@ views:
             entities:
               - type: conditional
                 conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state:
-                      - closed
-                      - not_closed
+                  # "Fechado" só com o contato fechado agora e a avaliação de acordo.
+                  - condition: template
+                    value_template: "{{ is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'on') or (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'garage') or {}).get('position') == 'closed') }}"
                 row:
                   entity: binary_sensor.sensor_portao_garagem_carros_contact
                   name: Portão dos carros
@@ -83,16 +1277,14 @@ views:
                   secondary_info: last-changed
                   tap_action:
                     action: navigate
-                    navigation_path: /painel-seguranca/acessos
+                    navigation_path: /house-home-pt/security
                   hold_action:
                     action: none
               - type: conditional
                 conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state_not:
-                      - closed
-                      - not_closed
+                  # Modelo, e não estado: vale também quando o sensor não existe.
+                  - condition: template
+                    value_template: "{{ not (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'on') or (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'garage') or {}).get('position') == 'closed')) }}"
                 row:
                   type: text
                   name: Portão dos carros
@@ -140,11 +1332,9 @@ views:
             entities:
               - type: conditional
                 conditions:
-                  - condition: state
-                    entity: sensor.security_access_pedestrian
-                    state:
-                      - closed
-                      - not_closed
+                  # "Fechado" só com o contato fechado agora e a avaliação de acordo.
+                  - condition: template
+                    value_template: "{{ is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'on') or (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'pedestrian') or {}).get('position') == 'closed') }}"
                 row:
                   entity: binary_sensor.sensor_portao_entrada_pedestres_contact
                   name: Portão de pedestres
@@ -152,16 +1342,14 @@ views:
                   secondary_info: last-changed
                   tap_action:
                     action: navigate
-                    navigation_path: /painel-seguranca/acessos
+                    navigation_path: /house-home-pt/security
                   hold_action:
                     action: none
               - type: conditional
                 conditions:
-                  - condition: state
-                    entity: sensor.security_access_pedestrian
-                    state_not:
-                      - closed
-                      - not_closed
+                  # Modelo, e não estado: vale também quando o sensor não existe.
+                  - condition: template
+                    value_template: "{{ not (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'on') or (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'pedestrian') or {}).get('position') == 'closed')) }}"
                 row:
                   type: text
                   name: Portão de pedestres
@@ -201,131 +1389,299 @@ views:
                     action: none
                   hold_action:
                     action: none
-          - type: heading
-            heading: Porta do escritório
-            heading_style: subtitle
-            icon: mdi:door-closed
-            visibility:
-              - condition: state
-                entity: binary_sensor.sensor_porta_escritorio_contact
-                state: "off"
-              - condition: state
-                entity: sensor.security_access_office
-                state: closed
+          # Espaço reservado: alarme-inicio
+          - type: custom:alarm-actions-card
+            title: Sirene, luzes e fumaça
+            text: Acionar na hora, com confirmação; parar aparece enquanto algo estiver ligado
+            label: A construir
+            entity: sensor.alarme_externo
+            actions:
+              siren: button.alarme_externo_sirene
+              lights: button.alarme_externo_luzes
+              smoke: button.alarme_externo_fumaca
+            stop: button.alarme_externo_parar
             grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/acessos
-            badges:
-              - type: entity
-                entity: binary_sensor.sensor_porta_escritorio_contact
-                show_state: true
-                show_icon: false
-                tap_action:
-                  action: more-info
-          - type: tile
-            entity: binary_sensor.sensor_porta_escritorio_contact
-            name: Escritório · Não fechada
-            icon: mdi:door-open
+              columns: full
+          # Só aparecem com alerta: vale para qualquer sensor Zigbee, inclusive os que ainda virão.
+          - type: custom:new-sensors-card
+            title: Alerta na casa
+            icon: mdi:alarm-light-outline
+            active_only: true
+            color: red
+            since: true
+            grid_options:
+              columns: full
+            classes:
+              - smoke
+              - gas
+              - carbon_monoxide
+              - moisture
+              - heat
+              - safety
+              - vibration
+          - type: custom:new-sensors-card
+            title: Bateria baixa
+            icon: mdi:battery-alert-variant-outline
+            below: 26
             color: amber
-            state_content: last_changed
-            visibility:
-              - condition: state
-                entity: binary_sensor.sensor_porta_escritorio_contact
-                state: "on"
-              - condition: state
-                entity: sensor.security_access_office
-                state: not_closed
             grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/acessos
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
-          - type: heading
-            heading: NVR · Ping
-            heading_style: subtitle
-            icon: mdi:video-box
-            visibility:
-              - condition: state
-                entity: binary_sensor.cftv_nvr_online
-                state:
-                  - "off"
-                  - "on"
-            grid_options:
-              columns: 12
-            badges:
-              - type: entity
-                entity: binary_sensor.cftv_nvr_online
-                show_state: true
-                show_icon: false
-                tap_action:
-                  action: more-info
-          - type: heading
-            heading: NVR · Sem leitura
-            heading_style: subtitle
-            icon: mdi:video-box
-            visibility:
-              - condition: state
-                entity: binary_sensor.cftv_nvr_online
-                state_not:
-                  - "off"
-                  - "on"
-            grid_options:
-              columns: 12
-          - type: heading
-            heading: Acessos
-            heading_style: subtitle
-            icon: mdi:history
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/acessos
-          - type: heading
-            heading: Câmeras
-            heading_style: subtitle
-            icon: mdi:cctv
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/cameras
-          - type: markdown
-            text_only: true
-            content: >-
-              {% from 'security.jinja' import security %}
-              {{ security('notice', 'pt_security', '') }}
+              columns: full
+            classes:
+              - battery
+            exclude:
+              - sensor.sensor_portao_garagem_carros_battery
+              - sensor.sensor_portao_entrada_pedestres_battery
+              - sensor.sensor_porta_escritorio_battery
+              - sensor.botao_portao_garagem_battery
+              - sensor.controlador_ir_battery
 
-      # Duas colunas no computador: cartão principal à esquerda e grade 2x2 à direita, para a seção
-      # não ficar muito mais alta que as vizinhas. No celular o HA reduz para uma coluna.
+      # Prévia das câmeras (dono, 30/12/2026): tocar abre a página da câmera e o título abre todas.
+      # São quatro, no fluxo secundário, para abrir o Início sem ligar as oito transmissões.
+      # row_span: no computador ficam ao lado de Segurança e Carro; no celular a ordem não muda.
       - type: grid
-        column_span: 2
         cards:
           - type: heading
-            heading: Ar do escritório
+            heading: Carro
+            icon: mdi:car-hatchback
+            tap_action:
+              action: navigate
+              navigation_path: /house-car-pt
+          - type: tile
+            entity: device_tracker.vehicle_primary_location_nodered
+            name: Onde está
+            icon: mdi:car-hatchback
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /house-car-pt
+          - type: tile
+            entity: sensor.vehicle_primary_fuel_level
+            name: Combustível
+            icon: mdi:gas-station
+          - type: tile
+            entity: sensor.garagem_vehicle_primary_total_driving_range
+            name: Autonomia
+            icon: mdi:map-marker-distance
+          # Os mesmos comandos do painel Carro, com a mesma confirmação (dono, 30/12/2026). Ligar vira
+          # Desligar enquanto o ar remoto estiver ligado.
+          - type: tile
+            entity: input_button.vehicle_primary_lock_now
+            name: Travar portas
+            icon: mdi:lock
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: input_button.press
+              target:
+                entity_id: input_button.vehicle_primary_lock_now
+              confirmation:
+                text: Travar as portas do carro remotamente?
+            icon_tap_action:
+              action: perform-action
+              perform_action: input_button.press
+              target:
+                entity_id: input_button.vehicle_primary_lock_now
+              confirmation:
+                text: Travar as portas do carro remotamente?
+            hold_action:
+              action: none
+            icon_hold_action:
+              action: none
+          - type: tile
+            entity: switch.vehicle_primary_climate
+            name: Ligar carro + ar
+            icon: mdi:car-seat-cooler
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: public_bindings.call
+              data:
+                role: vehicle_primary
+                action: climate_on
+              confirmation:
+                text: O veículo está em P, com portas e porta-malas fechados e travados? Ligar o motor e o ar-condicionado remotamente?
+            icon_tap_action:
+              action: perform-action
+              perform_action: public_bindings.call
+              data:
+                role: vehicle_primary
+                action: climate_on
+              confirmation:
+                text: O veículo está em P, com portas e porta-malas fechados e travados? Ligar o motor e o ar-condicionado remotamente?
+            hold_action:
+              action: none
+            icon_hold_action:
+              action: none
+            visibility:
+              - condition: state
+                entity: switch.vehicle_primary_climate
+                state_not: "on"
+          - type: tile
+            entity: switch.vehicle_primary_climate
+            name: Desligar carro + ar
+            icon: mdi:car-off
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: public_bindings.call
+              data:
+                role: vehicle_primary
+                action: climate_off
+              confirmation:
+                text: Desligar o motor e o ar-condicionado remotamente?
+            icon_tap_action:
+              action: perform-action
+              perform_action: public_bindings.call
+              data:
+                role: vehicle_primary
+                action: climate_off
+              confirmation:
+                text: Desligar o motor e o ar-condicionado remotamente?
+            hold_action:
+              action: none
+            icon_hold_action:
+              action: none
+            visibility:
+              - condition: state
+                entity: switch.vehicle_primary_climate
+                state: "on"
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Câmeras
+            icon: mdi:cctv
+            tap_action:
+              action: navigate
+              navigation_path: /house-cameras-pt/cameras
+          - type: grid
+            columns: 2
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              - type: custom:camera-still-card
+                card: picture-glance
+                label: Foto
+                title: 01 Portões Frontais
+                camera_image: camera.cftv_01
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /house-cameras-pt/camera-01
+                hold_action:
+                  action: none
+              - type: custom:camera-still-card
+                card: picture-glance
+                label: Foto
+                title: 04 Fachada Interna
+                camera_image: camera.cftv_04
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /house-cameras-pt/camera-04
+                hold_action:
+                  action: none
+              - type: custom:camera-still-card
+                card: picture-glance
+                label: Foto
+                title: 07 Garagem
+                camera_image: camera.cftv_07
+                gate:
+                  button: button.acionar_portao_da_garagem
+                  sensor: sensor.security_access_garage
+                  contact: binary_sensor.sensor_portao_garagem_carros_contact
+                  name: Portão dos carros
+                  text: Acionar o portão dos carros?
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /house-cameras-pt/camera-07
+                hold_action:
+                  action: none
+              - type: custom:camera-still-card
+                card: picture-glance
+                label: Foto
+                title: 06 Fundos
+                camera_image: camera.cftv_06
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /house-cameras-pt/camera-06
+                hold_action:
+                  action: none
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ar-condicionado
             icon: mdi:air-conditioner
-            badges:
-              # Temperatura medida no ambiente, sempre à vista.
-              - type: entity
-                entity: climate.ar_condicionado_escritorio
-                show_state: true
-                show_icon: true
-                icon: mdi:thermometer
-                state_content: current_temperature
-          # Principal: toque liga ou desliga (volta ao último modo); segurar abre o diálogo nativo.
+          # Dono, 31/12/2026: diz se o ar pode ser ligado, pelas portas e janelas. Só informa; não liga nem bloqueia.
+          - type: custom:climate-doors-card
+            title: Portas para o ar
+            entity: sensor.security_overview
+            grid_options:
+              columns: full
+            rooms:
+              - name: Escritório
+                climate: climate.ar_condicionado_escritorio
+                doors:
+                  - role: office
+                    name: porta
+                    sensor: sensor_porta_escritorio
+              - name: Quarto principal
+                climate: climate.ar_condicionado_quarto_principal
+                assumed: true # infravermelho: só o último pedido é conhecido
+                doors:
+                  - role: main_bedroom
+                    name: porta do quarto
+                    sensor: sensor_porta_quarto_principal
+                  - role: main_bedroom_window
+                    name: janela do quarto
+                    sensor: sensor_janela_quarto_principal
+                    kind: window
+              # Sem ar hoje: a linha aparece quando houver um aparelho na área do sensor ou nas áreas abaixo.
+              - name: Quarto secundário
+                doors:
+                  - role: second_bedroom
+                    name: porta do quarto
+                    window: janela do quarto
+                    sensor: sensor_porta_quarto_secundario
+              - name: Sala
+                areas:
+                  - sala_de_estar
+                  - sala_de_tv
+                doors:
+                  - role: main_door
+                    name: porta principal
+                    sensor: sensor_porta_principal
+                  - role: side_door
+                    name: porta lateral
+                    sensor: sensor_porta_lateral
           - type: tile
             entity: climate.ar_condicionado_escritorio
-            name: Ar-condicionado
+            name: Escritório
             icon: mdi:air-conditioner
             state_content:
               - state
               - current_temperature
             tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/rooms
+            icon_tap_action:
               action: toggle
             hold_action:
               action: more-info
@@ -341,133 +1697,125 @@ views:
                   - dry
                   - fan_only
               - type: target-temperature
-          # Ajustes finos em grade 2x2 de meia largura.
           - type: tile
-            entity: climate.ar_condicionado_escritorio
-            name: Ventilador
-            icon: mdi:fan
-            # A lista já mostra o valor atual; sem linha de estado repetida.
-            hide_state: true
+            entity: climate.ar_condicionado_quarto_principal
+            name: Quarto principal
+            icon: mdi:air-conditioner
+            state_content:
+              - state
+              - current_temperature
             tap_action:
-              action: none
-            hold_action:
-              action: more-info
-            features_position: bottom
-            features:
-              - type: climate-fan-modes
-                style: dropdown
-                fan_modes:
-                  - auto
-                  - low
-                  - low_mid
-                  - medium
-                  - mid_high
-                  - high
-          - type: tile
-            entity: climate.ar_condicionado_escritorio
-            name: Swing
-            icon: mdi:arrow-oscillating
-            hide_state: true
-            tap_action:
-              action: none
-            hold_action:
-              action: more-info
-            features_position: bottom
-            features:
-              - type: climate-swing-modes
-                style: dropdown
-                swing_modes:
-                  - "on"
-                  - "off"
-          - type: tile
-            entity: switch.ar_condicionado_escritorio_lighting
-            name: Luz do visor
-            icon: mdi:led-on
-            hide_state: true
-            tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/rooms
+            icon_tap_action:
               action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 12
             features_position: bottom
             features:
-              - type: toggle
-          - type: tile
-            entity: number.ar_condicionado_escritorio_sleep_timer
-            name: Timer
-            icon: mdi:timer-outline
-            # Sem timer programado o aparelho informa "unknown"; o campo abaixo basta.
-            hide_state: true
-            features_position: bottom
-            features:
-              - type: numeric-input
-                style: buttons
+              - type: climate-hvac-modes
+                style: icons
+                hvac_modes:
+                  - "off"
+                  - cool
+              - type: target-temperature
 
+      # Menu por cômodo: o ícone liga a luz do cômodo; o nome abre a aba Cômodos e rotina.
       - type: grid
         cards:
           - type: heading
-            heading: Luzes
-            icon: mdi:lightbulb-group-outline
+            heading: Cômodos
+            icon: mdi:floor-plan
+          - type: heading
+            heading: Toque no nome para abrir e no ícone para ligar
+            heading_style: subtitle
           - type: tile
             entity: switch.lampadas_garagem
             name: Garagem
             icon: mdi:garage-variant
             tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/rooms
+            icon_tap_action:
               action: toggle
+            hold_action:
+              action: more-info
           - type: tile
-            entity: switch.refletor_portao_carros
-            name: Refletor portão
-            icon: mdi:spotlight-beam
+            entity: climate.ar_condicionado_escritorio
+            name: Escritório
+            hide_state: true
+            icon: mdi:desk
             tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/rooms
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: more-info
+          - type: tile
+            entity: climate.ar_condicionado_quarto_principal
+            name: Quarto principal
+            hide_state: true
+            icon: mdi:bed-king-outline
+            tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/rooms
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: more-info
+          - type: tile
+            entity: switch.abajour_sala_de_estar
+            name: Sala de estar
+            icon: mdi:sofa-outline
+            tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/rooms
+            icon_tap_action:
               action: toggle
+            hold_action:
+              action: more-info
+          - type: tile
+            entity: media_player.samsung_qn90ba_50_qn50qn90bagxzd
+            name: Sala de TV
+            icon: mdi:television
+            tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/rooms
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: more-info
           - type: tile
             entity: switch.lampada_varanda
             name: Varanda
             icon: mdi:outdoor-lamp
             tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/rooms
+            icon_tap_action:
               action: toggle
+            hold_action:
+              action: more-info
           - type: tile
             entity: switch.refletores_jardim
             name: Jardim
-            icon: mdi:spotlight-beam
+            icon: mdi:flower
             tap_action:
+              action: navigate
+              navigation_path: /house-home-pt/garden
+            icon_tap_action:
               action: toggle
-          - type: tile
-            entity: switch.abajour_sala_de_estar
-            name: Abajur da sala
-            icon: mdi:floor-lamp
+            hold_action:
+              action: more-info
+          - type: area
+            area: cozinha
+            display_type: compact
             grid_options:
-              columns: 12
-            tap_action:
-              action: toggle
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Carro
-            icon: mdi:car-hatchback
-            tap_action:
-              action: navigate
-              navigation_path: /creta-viagens
-          - type: tile
-            entity: device_tracker.vehicle_primary_location_nodered
-            name: Onde está
-            icon: mdi:car-hatchback
-            tap_action:
-              action: navigate
-              navigation_path: /creta-viagens
-          - type: tile
-            entity: lock.vehicle_primary_door_lock
-            name: Portas
-            # Travar e destravar passam pelo coordenador no painel Carro.
-            tap_action:
-              action: navigate
-              navigation_path: /creta-viagens
-          - type: tile
-            entity: sensor.vehicle_primary_fuel_level
-            name: Combustível
-            icon: mdi:gas-station
-          - type: tile
-            entity: sensor.garagem_vehicle_primary_total_driving_range
-            name: Autonomia
-            icon: mdi:map-marker-distance
+              columns: 6
+            navigation_path: /home/areas-cozinha
 
       - type: grid
         cards:
@@ -496,29 +1844,27 @@ views:
               perform_action: button.press
               target:
                 entity_id: button.ler_mensagem_na_alexa
-          - type: tile
-            entity: input_text.alexa_mensagem
-            name: O jantar está pronto
-            icon: mdi:silverware-fork-knife
-            hide_state: true
-            vertical: true
+          - type: button
+            name: Comida pronta
+            show_icon: false
             grid_options:
               columns: 4
+              rows: 1
             tap_action:
               action: perform-action
               perform_action: input_text.set_value
               target:
                 entity_id: input_text.alexa_mensagem
               data:
-                value: O jantar está pronto!
-          - type: tile
-            entity: input_text.alexa_mensagem
+                value: A comida está pronta!
+            hold_action:
+              action: none
+          - type: button
             name: Estou chegando
-            icon: mdi:car-arrow-right
-            hide_state: true
-            vertical: true
+            show_icon: false
             grid_options:
               columns: 4
+              rows: 1
             tap_action:
               action: perform-action
               perform_action: input_text.set_value
@@ -526,14 +1872,14 @@ views:
                 entity_id: input_text.alexa_mensagem
               data:
                 value: Estou chegando em casa.
-          - type: tile
-            entity: input_text.alexa_mensagem
+            hold_action:
+              action: none
+          - type: button
             name: Desce aqui
-            icon: mdi:stairs-down
-            hide_state: true
-            vertical: true
+            show_icon: false
             grid_options:
               columns: 4
+              rows: 1
             tap_action:
               action: perform-action
               perform_action: input_text.set_value
@@ -541,109 +1887,69 @@ views:
                 entity_id: input_text.alexa_mensagem
               data:
                 value: Desce aqui, por favor.
+            hold_action:
+              action: none
+          - type: button
+            name: Hora de sair
+            show_icon: false
+            grid_options:
+              columns: 4
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: input_text.set_value
+              target:
+                entity_id: input_text.alexa_mensagem
+              data:
+                value: Está na hora de sair. Vamos?
+            hold_action:
+              action: none
+          - type: button
+            name: Chegou entrega
+            show_icon: false
+            grid_options:
+              columns: 4
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: input_text.set_value
+              target:
+                entity_id: input_text.alexa_mensagem
+              data:
+                value: Chegou uma entrega. Alguém pode receber?
+            hold_action:
+              action: none
+          - type: button
+            name: Me liga
+            show_icon: false
+            grid_options:
+              columns: 4
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: input_text.set_value
+              target:
+                entity_id: input_text.alexa_mensagem
+              data:
+                value: Me liga quando puder, por favor.
+            hold_action:
+              action: none
 
-  - title: Ambientes
-    path: ambientes
+  # Uma aba só (dono, 27/12/2026): cada cômodo com o que o Início não tem, mais a rotina da casa.
+  - title: Cômodos e rotina
+    path: rooms
     type: sections
     max_columns: 3
+    dense_section_placement: true
     sections:
+      # row_span (medido em 30/12/2026): Escritório e quarto, e a agenda, ocupam duas alturas, para não
+      # sobrar buraco no computador. No celular a ordem é a do arquivo.
       - type: grid
+        row_span: 2
         cards:
-          - type: heading
-            heading: Garagem
-            icon: mdi:garage
-            heading_style: title
-          - type: tile
-            entity: switch.lampadas_garagem
-            name: Lâmpadas
-            icon: mdi:lightbulb-outline
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: switch.refletor_portao_carros
-            name: Refletor do portão
-            icon: mdi:spotlight-beam
-            tap_action:
-              action: toggle
-          - type: entities
-            show_header_toggle: false
-            state_color: true
-            grid_options:
-              columns: 12
-            entities:
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state:
-                      - closed
-                      - not_closed
-                row:
-                  entity: binary_sensor.sensor_portao_garagem_carros_contact
-                  name: Portão dos carros
-                  icon: mdi:garage
-                  secondary_info: last-changed
-                  tap_action:
-                    action: more-info
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state_not:
-                      - closed
-                      - not_closed
-                row:
-                  type: text
-                  name: Portão dos carros
-                  icon: mdi:garage
-                  text: Sem confirmação
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_da_garagem
-                    state_not: unavailable
-                row:
-                  type: button
-                  entity: button.acionar_portao_da_garagem
-                  name: Abrir ou fechar
-                  icon: mdi:button-pointer
-                  action_name: Acionar
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.acionar_portao_da_garagem
-                    confirmation:
-                      text: Acionar o portão dos carros?
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_da_garagem
-                    state: unavailable
-                row:
-                  type: simple-entity
-                  entity: button.acionar_portao_da_garagem
-                  name: Acionamento
-                  icon: mdi:button-pointer
-                  tap_action:
-                    action: none
-                  hold_action:
-                    action: none
-          - type: tile
-            entity: device_tracker.vehicle_primary_location_nodered
-            name: Carro
-            icon: mdi:car-hatchback
-            tap_action:
-              action: navigate
-              navigation_path: /creta-viagens
           - type: heading
             heading: Escritório
             icon: mdi:desk
-            heading_style: subtitle
             badges:
               # Temperatura medida no ambiente, sempre à vista.
               - type: entity
@@ -652,31 +1958,7 @@ views:
                 show_icon: true
                 icon: mdi:thermometer
                 state_content: current_temperature
-          # Principal: toque liga ou desliga (volta ao último modo); segurar abre o diálogo nativo.
-          - type: tile
-            entity: climate.ar_condicionado_escritorio
-            name: Ar-condicionado
-            icon: mdi:air-conditioner
-            state_content:
-              - state
-              - current_temperature
-            tap_action:
-              action: toggle
-            hold_action:
-              action: more-info
-            grid_options:
-              columns: 12
-            features_position: bottom
-            features:
-              - type: climate-hvac-modes
-                style: icons
-                hvac_modes:
-                  - "off"
-                  - cool
-                  - dry
-                  - fan_only
-              - type: target-temperature
-          # Ajustes finos em grade 2x2 de meia largura.
+          # Ajustes finos do ar; ligar, modo e temperatura ficam no Início.
           - type: tile
             entity: climate.ar_condicionado_escritorio
             name: Ventilador
@@ -734,306 +2016,27 @@ views:
             features:
               - type: numeric-input
                 style: buttons
-          - type: heading
-            heading: Jardim
-            icon: mdi:flower
-            heading_style: subtitle
-          - type: tile
-            entity: switch.refletores_jardim
-            name: Refletores
-            icon: mdi:spotlight-beam
+          # Área automática: o que for novo neste cômodo entra aqui sozinho, pela área do Home Assistant.
+          - type: custom:new-in-room-card
+            label: Novo aqui
+            switch_label: painel_dos_comodos
+            areas:
+              - escritorio
+            exclude:
+              - climate.ar_condicionado_escritorio
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
             grid_options:
-              columns: 12
-            tap_action:
-              action: toggle
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Andar térreo
-            icon: mdi:home-floor-g
-            heading_style: title
-          - type: heading
-            heading: Sala de estar
-            icon: mdi:sofa-outline
-            heading_style: subtitle
-          - type: tile
-            entity: switch.abajour_sala_de_estar
-            name: Abajur
-            icon: mdi:floor-lamp
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: vacuum.sala_de_estar_robo_aspirador
-            name: Aspirador
-          - type: heading
-            heading: Sala de TV
-            icon: mdi:television
-            heading_style: subtitle
-          - type: tile
-            entity: media_player.samsung_qn90ba_50_qn50qn90bagxzd
-            name: TV da sala
-            grid_options:
-              columns: 12
-          - type: heading
-            heading: Varanda
-            icon: mdi:flower-outline
-            heading_style: subtitle
-          - type: tile
-            entity: switch.lampada_varanda
-            name: Lâmpada
-            icon: mdi:outdoor-lamp
-            grid_options:
-              columns: 12
-            tap_action:
-              action: toggle
-          - type: area
-            area: cozinha
-            display_type: compact
-            grid_options:
-              columns: 12
-            navigation_path: /home/areas-cozinha
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Andar superior
-            icon: mdi:home-floor-1
-            heading_style: title
+              columns: full
           - type: heading
             heading: Quarto principal
             icon: mdi:bed-king-outline
-            heading_style: subtitle
-          # Os aparelhos do quarto têm nomes pessoais; o cartão de área os
-          # mostra sem citar entity_ids no repositório público.
-          - type: area
-            area: bedroom
-            display_type: compact
+          - type: button
+            name: Luz do painel do ar
+            show_icon: false
             grid_options:
               columns: 12
-            navigation_path: /home/areas-bedroom
-          - type: heading
-            heading: Ar do quarto principal
-            icon: mdi:air-conditioner
-            heading_style: title
-          - type: heading
-            heading: Escolha a temperatura para ligar ou ajustar
-            heading_style: subtitle
-          - type: button
-            name: 17 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "17"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 18 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "18"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 19 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "19"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 20 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "20"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 21 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "21"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 22 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "22"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 23 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "23"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 24 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "24"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 25 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "25"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 26 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "26"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 27 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "27"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 28 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "28"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 29 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "29"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 30 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "30"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: Painel
-            show_icon: false
-            grid_options:
-              columns: 3
               rows: 1
             tap_action:
               action: perform-action
@@ -1044,35 +2047,437 @@ views:
                 retain: false
             hold_action:
               action: none
-          - type: button
-            name: Desligar
-            show_icon: false
+          # Os aparelhos do quarto têm nomes pessoais; o cartão de área os
+          # mostra sem citar entity_ids no repositório público.
+          - type: area
+            area: bedroom
+            display_type: compact
             grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "off"
-                retain: false
-            hold_action:
-              action: none
+              columns: 12
+            navigation_path: /home/areas-bedroom
+          # Área automática: o que for novo neste cômodo entra aqui sozinho, pela área do Home Assistant.
+          - type: custom:new-in-room-card
+            label: Novo aqui
+            switch_label: painel_dos_comodos
+            areas:
+              - bedroom
+            exclude:
+              - climate.ar_condicionado_quarto_principal
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+
+      - type: grid
+        cards:
           - type: heading
-            heading: Toda a casa
-            icon: mdi:speaker-multiple
-            heading_style: subtitle
+            heading: Salas
+            icon: mdi:sofa-outline
+          - type: tile
+            entity: switch.abajour_sala_de_estar
+            name: Abajur da sala
+            icon: mdi:floor-lamp
+            grid_options:
+              columns: 12
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: media_player.samsung_qn90ba_50_qn50qn90bagxzd
+            name: TV da sala
+            grid_options:
+              columns: 12
           - type: tile
             entity: media_player.todo_lugar
             name: Alexa em todo lugar
             icon: mdi:speaker-multiple
+            grid_options:
+              columns: 12
+          # Área automática: o que for novo neste cômodo entra aqui sozinho, pela área do Home Assistant.
+          - type: custom:new-in-room-card
+            label: Novo aqui
+            switch_label: painel_dos_comodos
+            areas:
+              - sala_de_estar
+              - sala_de_tv
+            exclude:
+              - switch.abajour_sala_de_estar
+              - media_player.samsung_qn90ba_50_qn50qn90bagxzd
+              - vacuum.sala_de_estar_robo_aspirador
+              - media_player.todo_lugar
+              - vacuum.lds_robot
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+          # Espaço reservado: tv-som
+          - type: custom:reserved-place-card
+            title: TV e som
+            text: Controles da TV e da soundbar, e desligamento automático
+            label: A construir
+            grid_options:
+              columns: full
 
-  - title: Alarme e presença
-    path: seguranca
+      - type: grid
+        row_span: 2
+        cards:
+          - type: heading
+            heading: Agenda da casa
+            icon: mdi:calendar
+          - type: calendar
+            initial_view: listWeek
+            entities:
+              - calendar.casa
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Garagem e área externa
+            icon: mdi:outdoor-lamp
+          - type: tile
+            entity: switch.lampadas_garagem
+            name: Garagem
+            icon: mdi:garage-variant
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.refletor_portao_carros
+            name: Refletor do portão
+            icon: mdi:spotlight-beam
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.lampada_varanda
+            name: Varanda
+            icon: mdi:outdoor-lamp
+            tap_action:
+              action: toggle
+          # Área automática: o que for novo neste cômodo entra aqui sozinho, pela área do Home Assistant.
+          - type: custom:new-in-room-card
+            label: Novo aqui
+            switch_label: painel_dos_comodos
+            areas:
+              - garagem
+              - varanda
+              - externo
+            exclude:
+              - switch.lampadas_garagem
+              - switch.refletor_portao_carros
+              - switch.lampada_varanda
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+          # Espaço reservado: refletor-saida
+          - type: custom:reserved-place-card
+            title: Refletor na saída
+            text: Fica ligado até o portão confirmar que fechou
+            label: A construir
+            grid_options:
+              columns: full
+
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Aspirador
+            icon: mdi:robot-vacuum
+          # Só o que o robô aceita hoje, com os comandos nativos do Home Assistant.
+          - type: custom:vacuum-card
+            entity: vacuum.sala_de_estar_robo_aspirador
+            label: Limpar
+            battery: sensor.sala_de_estar_robo_aspirador_battery
+            time: sensor.sala_de_estar_robo_aspirador_cleaning_time
+            area: sensor.sala_de_estar_robo_aspirador_cleaned_area
+            water: select.sala_de_estar_robo_aspirador_mopping
+            quiet: switch.sala_de_estar_robo_aspirador_do_not_disturb
+            volume: number.sala_de_estar_robo_aspirador_volume
+            problem: binary_sensor.sala_de_estar_robo_aspirador_problem
+            grid_options:
+              columns: full
+          - type: picture-elements
+            image: !include robot_map.yaml
+            elements: []
+            grid_options:
+              columns: 18
+          # Espaço reservado: aspirador-agenda
+          - type: custom:reserved-place-card
+            title: Agenda do aspirador
+            text: Próxima limpeza e última limpeza
+            label: A construir
+            grid_options:
+              columns: 18
+
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Comedouro dos cachorros
+            icon: mdi:paw
+          # "Servir" usa o próprio controle do comedouro; o plano é só leitura e muda no aplicativo Tuya.
+          - type: custom:feeder-card
+            label: Servir
+            report: sensor.area_de_servico_comedouro_cachorros_feed_report
+            status: sensor.area_de_servico_comedouro_cachorros_status
+            feed: number.area_de_servico_comedouro_cachorros_manual_feed
+            plan: text.comedouro_cachorros_meal_plan
+            grid_options:
+              columns: full
+
+      - type: grid
+        cards:
+          # Espaço reservado: explicacoes
+          - type: custom:reserved-place-card
+            title: Por que aconteceu
+            text: Últimas decisões das automações, em uma lista curta
+            label: A construir
+            grid_options:
+              columns: full
+
+      # Área automática (dono, 30/12/2026): sensor Zigbee novo aparece sozinho, só leitura; até lá, o quadro.
+      - type: grid
+        column_span: 3
+        cards:
+          # Área automática: cômodo sem seção própria aparece com o nome dele quando receber o primeiro aparelho.
+          - type: custom:new-in-room-card
+            label: Novo aqui
+            others: true
+            switch_label: painel_dos_comodos
+            areas:
+              - escritorio
+              - bedroom
+              - sala_de_estar
+              - sala_de_tv
+              - garagem
+              - jardim
+              - varanda
+              - externo
+              - area_gourmet
+            exclude:
+              - climate.ar_condicionado_quarto_principal
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+          - type: custom:new-sensors-card
+            label: Vezes
+            title: Ambiente
+            text: Temperatura, umidade, luz e ar aparecem aqui sozinhos ao parear
+            icon: mdi:home-thermometer-outline
+            grid_options:
+              columns: full
+            classes:
+              - temperature
+              - humidity
+              - illuminance
+              - carbon_dioxide
+              - pm25
+              - volatile_organic_compounds
+
+
+  # Dono, 31/12/2026: terra, irrigação, luzes dos jardins e luzes da área gourmet, cada assunto no seu quadro.
+  - title: Jardins e área gourmet
+    path: garden
     type: sections
     max_columns: 3
+    dense_section_placement: true
     sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Terra dos jardins
+            icon: mdi:sprout
+          # Espaço reservado: jardim-terra
+          - type: custom:garden-soil-card
+            title: Terra dos jardins
+            text: Umidade, temperatura e luz de cada jardim aparecem aqui sozinhas ao parear o sensor
+            label: A construir
+            # Só escolhem a palavra (seca, boa, encharcada); ajustar com os sensores na terra.
+            dry: 30
+            wet: 70
+            grid_options:
+              columns: full
+
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Irrigação
+            icon: mdi:sprinkler-variant
+          # Espaço reservado: irrigacao-comando
+          - type: custom:reserved-place-card
+            title: Regar agora
+            text: Ligar e parar cada jardim, com tempo de rega e confirmação; mostra a última rega
+            label: A construir
+            icon: mdi:sprinkler-variant
+            grid_options:
+              columns: 12
+          # Espaço reservado: irrigacao-agenda
+          - type: custom:reserved-place-card
+            title: Dias e horários
+            text: Dias da semana, horário e tempo de rega de cada jardim; mostra a próxima
+            label: A construir
+            icon: mdi:calendar-clock
+            grid_options:
+              columns: 12
+          # Espaço reservado: irrigacao-sensores
+          - type: custom:reserved-place-card
+            title: Rega pela terra
+            text: Rega quando a terra secar, pula se estiver úmida ou for chover, e diz o motivo
+            label: A construir
+            icon: mdi:water-check
+            grid_options:
+              columns: 12
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Luzes dos jardins
+            icon: mdi:spotlight-beam
+          - type: tile
+            entity: switch.refletores_jardim
+            name: Refletores do jardim
+            icon: mdi:spotlight-beam
+            tap_action:
+              action: toggle
+          # Área automática: luz nova na área Jardim, ou em outra que comece com esse nome, entra aqui sozinha.
+          - type: custom:new-in-room-card
+            label: Novo aqui
+            switch_label: painel_dos_comodos
+            areas:
+              - jardim
+            exclude:
+              - switch.refletores_jardim
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Luzes da área gourmet
+            icon: mdi:grill-outline
+          # Espaço reservado: luzes-gourmet
+          - type: custom:new-in-room-card
+            title: Luzes da área gourmet
+            text: Aparecem aqui sozinhas quando a luz estiver na Área gourmet do Home Assistant
+            label: Novo aqui
+            icon: mdi:outdoor-lamp
+            switch_label: painel_dos_comodos
+            areas:
+              - area_gourmet
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+
+  # Só o que não está em outra aba (dono, 27/12/2026): sem portões para acionar, presença, luzes ou carro.
+  # Rádio e violação aparecem apenas com problema; o título do portão abre a câmera dele.
+  - title: Segurança
+    path: security
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    sections:
+      # Aberturas (dono, 31/12/2026): um desenho e uma palavra por lugar. Os quatro sensores que vão chegar já têm lugar.
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Portas, portões e janelas
+            icon: mdi:door
+          - type: custom:openings-card
+            title: Aberturas
+            entity: sensor.security_overview
+            grid_options:
+              columns: full
+            places:
+              - role: garage
+                name: Portão da garagem
+                sensor: sensor_portao_garagem_carros
+                kind: garage
+                camera: /house-cameras-pt/camera-07
+                button_battery: sensor.botao_portao_garagem_battery
+              - role: pedestrian
+                name: Entrada de pedestres
+                sensor: sensor_portao_entrada_pedestres
+                kind: gate
+                female: true
+                camera: /house-cameras-pt/camera-01
+              - role: main_door
+                name: Porta principal
+                sensor: sensor_porta_principal
+                kind: door
+                female: true
+              - role: side_door
+                name: Porta lateral
+                sensor: sensor_porta_lateral
+                kind: door
+                female: true
+              - role: office
+                name: Porta do escritório
+                sensor: sensor_porta_escritorio
+                kind: door
+                female: true
+              - role: main_bedroom
+                name: Porta do quarto principal
+                sensor: sensor_porta_quarto_principal
+                female: true
+              - role: main_bedroom_window
+                name: Janela do quarto principal
+                sensor: sensor_janela_quarto_principal
+                kind: window
+                female: true
+              - role: second_bedroom
+                name: Quarto secundário
+                sensor: sensor_porta_quarto_secundario
+          # Outro sensor de porta ou janela, com nome diferente, aparece aqui sozinho.
+          - type: custom:new-sensors-card
+            title: Outras portas e janelas
+            icon: mdi:door-open
+            since: true
+            days: 3
+            label: Vezes
+            grid_options:
+              columns: full
+            classes:
+              - door
+              - window
+              - opening
+              - garage_door
+            exclude:
+              - binary_sensor.sensor_portao_garagem_carros_contact
+              - binary_sensor.sensor_portao_entrada_pedestres_contact
+              - binary_sensor.sensor_porta_escritorio_contact
+              - binary_sensor.sensor_porta_principal_contact
+              - binary_sensor.sensor_porta_lateral_contact
+              - binary_sensor.sensor_porta_quarto_principal_contact
+              - binary_sensor.sensor_janela_quarto_principal_contact
+              - binary_sensor.sensor_porta_quarto_secundario_contact
+          # Espaço reservado: botao-garagem-novo
+          - type: custom:reserved-place-card
+            title: Novo botão da garagem
+            text: Um toque aciona o portão, como o botão de hoje; aqui ficam a bateria e o sinal
+            label: A construir
+            icon: mdi:gesture-tap-button
+            grid_options:
+              columns: 18
+          # Espaço reservado: botoes-pedestres
+          - type: custom:reserved-place-card
+            title: Dois botões do portão de pedestres
+            text: Um toque abre o portão, como o botão da garagem de hoje; aqui ficam a bateria e o sinal de cada um
+            label: A construir
+            icon: mdi:gesture-tap-button
+            grid_options:
+              columns: 18
+
       - type: grid
         cards:
           - type: heading
@@ -1089,344 +2494,155 @@ views:
                 modes:
                   - armed_away
                   - disarmed
-          - type: heading
-            heading: Presença
-            icon: mdi:account-group-outline
-            heading_style: subtitle
-          - type: tile
-            entity: device_tracker.resident_primary_location
-            tap_action:
-              action: navigate
-              navigation_path: /map
-          - type: tile
-            entity: device_tracker.resident_secondary_location
-            tap_action:
-              action: navigate
-              navigation_path: /map
+          # Espaço reservado: modo-ausencia
+          - type: custom:reserved-place-card
+            title: Modo de ausência
+            text: Estado e botão com confirmação
+            label: A construir
+            grid_options:
+              columns: full
+          # Espaço reservado: alarme-acionar
+          - type: custom:alarm-actions-card
+            title: Acionar o alarme
+            text: Sirene, luzes e fumaça, na hora ou pelos sensores, sempre com confirmação
+            label: A construir
+            entity: sensor.alarme_externo
+            actions:
+              siren: button.alarme_externo_sirene
+              lights: button.alarme_externo_luzes
+              smoke: button.alarme_externo_fumaca
+            stop: button.alarme_externo_parar
+            arm: switch.alarme_externo_automatico
+            test: button.alarme_externo_testar
+            grid_options:
+              columns: full
+          # Espaço reservado: alarme-externo
+          - type: custom:alarm-sources-card
+            title: Alarme com sensores e sirene
+            text: Sensores e câmeras que vão disparar o alarme; mostra qual deles disparou
+            label: A construir
+            entity: sensor.security_overview
+            presence: 5
+            openings:
+              - sensor_portao_garagem_carros
+              - sensor_portao_entrada_pedestres
+              - sensor_porta_principal
+              - sensor_porta_lateral
+              - sensor_porta_escritorio
+              - sensor_porta_quarto_principal
+              - sensor_janela_quarto_principal
+              - sensor_porta_quarto_secundario
+            grid_options:
+              columns: full
 
       - type: grid
         cards:
           - type: heading
-            heading: Portão da garagem
-            icon: mdi:gate
-          - type: button
-            name: Acessos
-            icon: mdi:gate
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/acessos
-            hold_action:
-              action: none
-          - type: button
-            name: Câmeras
-            icon: mdi:cctv
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/cameras
-            hold_action:
-              action: none
-          - type: button
-            name: NVR
+            heading: Gravador
             icon: mdi:video-box
-            icon_height: 24px
+          # Em palavras (dono, 30/12/2026): quem responde na rede e em quanto tempo; o Node-RED classifica.
+          - type: custom:camera-ping-card
+            title: Gravador e câmeras
+            entity: sensor.security_overview
             grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /painel-seguranca/gravador
-            hold_action:
-              action: none
-          - type: entities
-            show_header_toggle: false
-            state_color: true
+              columns: full
+      - type: grid
+        cards:
+          # Espaço reservado: gravacao-canais
+          - type: custom:reserved-place-card
+            title: Gravação por canal
+            text: "Cada canal: gravando ou não, e há quanto tempo"
+            label: A construir
             grid_options:
-              columns: 12
-            entities:
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state:
-                      - closed
-                      - not_closed
-                row:
-                  entity: binary_sensor.sensor_portao_garagem_carros_contact
-                  name: Portão dos carros
-                  icon: mdi:garage
-                  secondary_info: last-changed
-                  tap_action:
-                    action: more-info
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state_not:
-                      - closed
-                      - not_closed
-                row:
-                  type: text
-                  name: Portão dos carros
-                  icon: mdi:garage
-                  text: Sem confirmação
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_da_garagem
-                    state_not: unavailable
-                row:
-                  type: button
-                  entity: button.acionar_portao_da_garagem
-                  name: Abrir ou fechar
-                  icon: mdi:button-pointer
-                  action_name: Acionar
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.acionar_portao_da_garagem
-                    confirmation:
-                      text: Acionar o portão dos carros?
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_da_garagem
-                    state: unavailable
-                row:
-                  type: simple-entity
-                  entity: button.acionar_portao_da_garagem
-                  name: Acionamento
-                  icon: mdi:button-pointer
-                  tap_action:
-                    action: none
-                  hold_action:
-                    action: none
-          # O relé (switch.rele_acionador_portao) não aparece em nenhum painel:
-          # só o fluxo do portão no Node-RED o pulsa. Ver docs/DASHBOARDS.md.
-          - type: tile
-            entity: sensor.botao_portao_garagem_battery
-            name: Botão físico
-          - type: entities
-            show_header_toggle: false
-            state_color: true
+              columns: full
+          # Espaço reservado: reconhecimento
+          - type: custom:reserved-place-card
+            title: Reconhecimento nas câmeras
+            text: Quem apareceu, em qual câmera e quando
+            label: A construir
             grid_options:
-              columns: 12
-            entities:
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_pedestrian
-                    state:
-                      - closed
-                      - not_closed
-                row:
-                  entity: binary_sensor.sensor_portao_entrada_pedestres_contact
-                  name: Portão de pedestres
-                  icon: mdi:gate
-                  secondary_info: last-changed
-                  tap_action:
-                    action: more-info
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_pedestrian
-                    state_not:
-                      - closed
-                      - not_closed
-                row:
-                  type: text
-                  name: Portão de pedestres
-                  icon: mdi:gate
-                  text: Sem confirmação
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_de_pedestres
-                    state_not: unavailable
-                row:
-                  type: button
-                  entity: button.acionar_portao_de_pedestres
-                  name: Abrir
-                  icon: mdi:button-pointer
-                  action_name: Acionar
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.acionar_portao_de_pedestres
-                    confirmation:
-                      text: Abrir o portão de pedestres?
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_de_pedestres
-                    state: unavailable
-                row:
-                  type: simple-entity
-                  entity: button.acionar_portao_de_pedestres
-                  name: Acionamento
-                  icon: mdi:button-pointer
-                  tap_action:
-                    action: none
-                  hold_action:
-                    action: none
-          - type: heading
-            heading: Carro
-            icon: mdi:car-hatchback
-            heading_style: subtitle
-          - type: tile
-            entity: lock.vehicle_primary_door_lock
-            name: Portas do carro
+              columns: full
+
+      # Área automática (dono, 30/12/2026): sensor Zigbee novo aparece sozinho, só leitura; até lá, o quadro.
+      - type: grid
+        column_span: 3
+        cards:
+          - type: custom:new-sensors-card
+            title: Presença
+            text: Os 5 sensores do jardim, da garagem e da área gourmet aparecem aqui sozinhos ao parear, com luminosidade e horários
+            light: true
+            icon: mdi:motion-sensor
+            since: true
+            days: 3
+            label: Vezes
             grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /creta-viagens
-            icon_tap_action:
-              action: navigate
-              navigation_path: /creta-viagens
+              columns: full
+            classes:
+              - occupancy
+              - motion
+              - presence
+              - moving
 
       - type: grid
         cards:
-          - type: heading
-            heading: Iluminação externa
-            icon: mdi:outdoor-lamp
-          - type: tile
-            entity: switch.refletor_portao_carros
-            name: Refletor do portão
-            icon: mdi:spotlight-beam
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: switch.lampadas_garagem
-            name: Garagem
-            icon: mdi:garage-variant
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: switch.lampada_varanda
-            name: Varanda
-            icon: mdi:outdoor-lamp
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: switch.refletores_jardim
-            name: Jardim
-            icon: mdi:spotlight-beam
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: sensor.security_light_last_decision
-            name: Última decisão automática
+          - type: custom:new-sensors-card
+            label: Vezes
+            title: Fumaça, gás e vazamento
+            text: Sensores Zigbee aparecem aqui sozinhos ao parear
+            icon: mdi:shield-alert-outline
+            since: true
             grid_options:
-              columns: 12
+              columns: full
+            classes:
+              - smoke
+              - gas
+              - carbon_monoxide
+              - moisture
+              - heat
+              - safety
+              - vibration
 
-  - title: Rotina
-    path: rotina
-    type: sections
-    max_columns: 3
-    sections:
       - type: grid
+        column_span: 3
         cards:
           - type: heading
-            heading: Aspirador
-            icon: mdi:robot-vacuum
-          - type: picture-elements
-            image: !include robot_map.yaml
-            elements: []
-          - type: tile
-            entity: sensor.sala_de_estar_robo_aspirador_cleaning_time
-            name: Tempo
-            icon: mdi:timer-outline
-            vertical: true
+            heading: Aberturas e gravador · 3 dias
+            icon: mdi:chart-timeline
+          - type: custom:day-times-card
+            title: Portões e gravador
+            label: Vezes
+            days: 3
             grid_options:
-              columns: 4
-          - type: tile
-            entity: sensor.sala_de_estar_robo_aspirador_cleaned_area
-            name: Área
-            icon: mdi:texture-box
-            vertical: true
-            grid_options:
-              columns: 4
-          - type: tile
-            entity: sensor.sala_de_estar_robo_aspirador_battery
-            name: Bateria
-            vertical: true
-            grid_options:
-              columns: 4
-          - type: tile
-            entity: vacuum.sala_de_estar_robo_aspirador
-            name: Robô aspirador
-            grid_options:
-              columns: 12
-            features:
-              - type: vacuum-commands
-                commands:
-                  - start_pause
-                  - return_home
-                  - locate
-          - type: tile
-            entity: select.sala_de_estar_robo_aspirador_mode
-            name: Modo
-          - type: history-graph
-            hours_to_show: 168
+              columns: 18
             entities:
-              - entity: sensor.sala_de_estar_robo_aspirador_cleaned_area
-                name: Área limpa
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Comedouro dos cachorros
-            icon: mdi:paw
-          - type: tile
-            entity: sensor.area_de_servico_comedouro_cachorros_status
-            name: Situação do comedouro
-            icon: mdi:timer-sand
-          - type: tile
-            entity: sensor.area_de_servico_comedouro_cachorros_feed_report
-            name: Última porção reportada
-            icon: mdi:clipboard-text-outline
-          # Escolher a quantidade no diálogo serve a ração imediatamente.
-          - type: tile
-            entity: number.area_de_servico_comedouro_cachorros_manual_feed
-            name: Servir ração
-            icon: mdi:paw
+              - entity: binary_sensor.sensor_portao_garagem_carros_contact
+                name: Garagem
+              - entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                name: Pedestres
+              - entity: binary_sensor.cftv_nvr_online
+                name: Gravador fora do ar
+                active: "off"
+          - type: custom:day-times-card
+            title: Portas e janelas
+            label: Vezes
+            days: 3
             grid_options:
-              columns: 12
-            tap_action:
-              action: more-info
-          - type: markdown
-            text_only: true
-            grid_options:
-              columns: 12
-            content: >-
-              Última porção reportada, sem confirmação de novo registro.
-              **Servir ração** dispensa na hora ao soltar o controle na
-              quantidade escolhida.
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Listas e agenda
-            icon: mdi:clipboard-list-outline
-          - type: todo-list
-            entity: todo.shopping_list
-            title: Compras
-          - type: calendar
-            initial_view: listWeek
+              columns: 18
             entities:
-              - calendar.casa
+              - entity: binary_sensor.sensor_porta_escritorio_contact
+                name: Escritório
+              - entity: binary_sensor.sensor_porta_principal_contact
+                name: Porta principal
+                optional: true
+              - entity: binary_sensor.sensor_porta_lateral_contact
+                name: Porta lateral
+                optional: true
+              - entity: binary_sensor.sensor_porta_quarto_principal_contact
+                name: Porta do quarto
+                optional: true
+              - entity: binary_sensor.sensor_janela_quarto_principal_contact
+                name: Janela do quarto
+                optional: true
+              - entity: binary_sensor.sensor_porta_quarto_secundario_contact
+                name: Quarto secundário
+                optional: true

@@ -3,7 +3,7 @@
 title: Home
 views:
   - title: Home
-    path: inicio
+    path: home
     type: sections
     max_columns: 3
     dense_section_placement: true
@@ -45,7 +45,1196 @@ views:
         show_state: true
         tap_action:
           action: navigate
-          navigation_path: /creta-en
+          navigation_path: /house-car
+      - type: entity
+        entity: sensor.kws_306wf_t1_power
+        name: Consumption
+        icon: mdi:flash
+        show_name: true
+        show_state: true
+        tap_action:
+          action: navigate
+          navigation_path: /house-energy
+      - type: entity
+        entity: vacuum.sala_de_estar_robo_aspirador
+        name: Vacuum
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: vacuum.sala_de_estar_robo_aspirador
+            state:
+              - cleaning
+              - paused
+              - returning
+              - error
+        tap_action:
+          action: navigate
+          navigation_path: /house-home/rooms
+      - type: entity
+        entity: calendar.casa
+        name: House calendar
+        show_name: true
+        show_state: true
+        state_content: message
+        visibility:
+          - condition: state
+            entity: calendar.casa
+            state: "on"
+        tap_action:
+          action: navigate
+          navigation_path: /house-home/rooms
+      - type: entity
+        entity: sensor.internet_connection_state
+        name: Internet down
+        icon: mdi:web-off
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.internet_connection_state
+            state_not:
+              - online
+              - checking
+              - recovering
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: binary_sensor.nodered_runtime_incident
+        name: Automations failing
+        icon: mdi:sitemap-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.nodered_runtime_incident
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/health
+      - type: entity
+        entity: sensor.zigbee_network_state
+        name: Zigbee down
+        icon: mdi:zigbee
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.zigbee_network_state
+            state_not:
+              - online
+              - checking
+              - recovering
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/zigbee
+      - type: entity
+        entity: sensor.vpn_primary_connection_state
+        name: Tailscale disconnected
+        icon: mdi:vpn
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.vpn_primary_connection_state
+            state_not:
+              - online
+              - checking
+              - recovering
+              - suppressed_internet
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.vpn_backup_connection_state
+        name: ZeroTier disconnected
+        icon: mdi:shield-link-variant-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.vpn_backup_connection_state
+            state_not:
+              - online
+              - checking
+              - recovering
+              - suppressed_internet
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.raspberry_pi_health
+        name: Raspberry Pi critical
+        icon: mdi:alert-octagon-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_pi_health
+            state: critical
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/server
+      - type: entity
+        entity: sensor.raspberry_pi_health
+        name: Raspberry Pi needs attention
+        icon: mdi:alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_pi_health
+            state_not:
+              - normal
+              - critical
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/server
+      - type: entity
+        entity: binary_sensor.raspberry_pi_system_disk_errors
+        name: System disk errors
+        icon: mdi:harddisk-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.raspberry_pi_system_disk_errors
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/disks
+      - type: entity
+        entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+        name: SSD SMART critical warning
+        icon: mdi:alert-octagon-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.raspberry_pi_system_disk_smart_critical
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/disks
+      - type: entity
+        entity: binary_sensor.kws_306wf_t1_problem
+        name: Energy meter problem
+        icon: mdi:meter-electric-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.kws_306wf_t1_problem
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-energy
+      - type: entity
+        entity: sensor.security_access_garage
+        name: Car gate unconfirmed
+        icon: mdi:shield-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: template
+            value_template: "{{ not (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'on') or (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'garage') or {}).get('position') == 'closed')) }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home/security
+      - type: entity
+        entity: sensor.security_access_pedestrian
+        name: Pedestrian gate unconfirmed
+        icon: mdi:shield-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: template
+            value_template: "{{ not (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'on') or (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'pedestrian') or {}).get('position') == 'closed')) }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home/security
+      - type: entity
+        entity: sensor.security_access_office
+        name: Office door unconfirmed
+        icon: mdi:shield-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: template
+            value_template: "{{ not (is_state('binary_sensor.sensor_porta_escritorio_contact', 'on') or (is_state('binary_sensor.sensor_porta_escritorio_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'office') or {}).get('position') == 'closed')) }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home/security
+      - type: entity
+        entity: binary_sensor.sensor_porta_principal_contact
+        name: Main door
+        icon: mdi:door-open
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: binary_sensor.sensor_porta_principal_contact
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home/security
+      - type: entity
+        entity: binary_sensor.sensor_porta_lateral_contact
+        name: Side door
+        icon: mdi:door-open
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: binary_sensor.sensor_porta_lateral_contact
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home/security
+      - type: entity
+        entity: sensor.tuya_devices_state
+        name: Tuya devices offline
+        icon: mdi:lan-disconnect
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: confirmed_offline_device_count
+        visibility:
+          - condition: state
+            entity: sensor.tuya_devices_state
+            state: offline
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: switch.refletores_jardim
+        name: Garden floodlights unavailable
+        icon: mdi:light-flood-down
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: switch.refletores_jardim
+            state:
+              - unknown
+              - unavailable
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-home/rooms
+      - type: entity
+        entity: sensor.ai_connections_state
+        name: AI connections problem
+        icon: mdi:robot-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.ai_connections_state
+            state_not:
+              - ok
+              - checking
+              - no_internet
+              - no_vpn
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/ai-connections
+      - type: entity
+        entity: sensor.raspberry_vault_state
+        name: Vault not unlocked
+        icon: mdi:shield-key-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_vault_state
+            state_not: unlocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/ai-connections
+      - type: entity
+        entity: sensor.backup_result_git
+        name: GitHub copy · failed
+        icon: mdi:source-branch-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_git
+            state: failed
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_git
+        name: GitHub copy · check details
+        icon: mdi:source-branch-remove
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_git
+            state_not: failed
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.backup_result_git
+                state_not: confirmed
+              - condition: state
+                entity: sensor.backup_result_git
+                attribute: freshness
+                state_not: fresh
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_offsite
+        name: Offsite copy · failed
+        icon: mdi:cloud-alert-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_offsite
+            state: failed
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_offsite
+        name: Offsite copy · check details
+        icon: mdi:cloud-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_offsite
+            state_not: failed
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.backup_result_offsite
+                state_not: confirmed
+              - condition: state
+                entity: sensor.backup_result_offsite
+                attribute: freshness
+                state_not: fresh
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_restore
+        name: Restore test · failed
+        icon: mdi:backup-restore
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_restore
+            state: failed
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.backup_result_restore
+        name: Restore test · check details
+        icon: mdi:backup-restore
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.backup_result_restore
+            state_not: failed
+          - condition: or
+            conditions:
+              - condition: state
+                entity: sensor.backup_result_restore
+                state_not: confirmed
+              - condition: state
+                entity: sensor.backup_result_restore
+                attribute: freshness
+                state_not: fresh
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.alexa_health
+        name: Alexa has a problem
+        icon: mdi:account-voice-off
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.alexa_health
+            state: offline
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.zigbee_devices
+        name: Zigbee devices offline
+        icon: mdi:zigbee
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: offline
+        visibility:
+          - condition: template
+            value_template: "{{ state_attr('sensor.zigbee_devices', 'offline') | int(0) > 0 }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/zigbee
+      - type: entity
+        entity: sensor.guest_network
+        name: Guest network left open
+        icon: mdi:wifi-alert
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.guest_network
+            state:
+              - stuck_on
+              - on_no_end
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.roteador_clientes_conectados
+        name: No reading from the router
+        icon: mdi:router-wireless-off
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.roteador_clientes_conectados
+            state:
+              - unknown
+              - unavailable
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: binary_sensor.cftv_nvr_online
+        name: Recorder offline
+        icon: mdi:video-off-outline
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.cftv_nvr_online
+            state: "off"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.raspberry_pi_system_disk
+        name: System disk not identified
+        icon: mdi:harddisk
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_pi_system_disk
+            state: unidentified
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/disks
+      - type: entity
+        entity: sensor.raspberry_pi_storage_health_run
+        name: Disk check failed
+        icon: mdi:clipboard-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.raspberry_pi_storage_health_run
+            state:
+              - failed
+              - unknown
+              - unavailable
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/disks
+      - type: entity
+        entity: sensor.backup_last_attempted_automatic_backup
+        name: HA backup · failed
+        icon: mdi:home-assistant
+        color: red
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: event.backup_automatic_backup
+            attribute: event_type
+            state: failed
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/network-backups
+      - type: entity
+        entity: sensor.revisao_semanal_da_documentacao
+        name: Weekly review did not finish
+        icon: mdi:file-document-alert-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_finished
+        visibility:
+          - condition: state
+            entity: sensor.revisao_semanal_da_documentacao
+            attribute: last_result
+            state:
+              - failed
+              - stopped
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/server
+      - type: entity
+        entity: sensor.claude_week_available
+        name: Claude near its limit
+        icon: mdi:gauge-low
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: sensor.claude_usage
+            attribute: week_level
+            state: critical
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/claude
+      - type: entity
+        entity: sensor.codex_limite_disponivel
+        name: Codex near its limit
+        icon: mdi:gauge-low
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: sensor.codex_nivel_de_alerta
+            state: crítico
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/codex
+      - type: entity
+        entity: sensor.rtx_painel
+        name: RTX not responding
+        icon: mdi:expansion-card
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: state
+            entity: sensor.rtx_painel
+            state:
+              - Indisponível
+              - Sem sinal
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/rtx
+      - type: entity
+        entity: binary_sensor.vehicle_primary_fuel_low_level
+        name: Low fuel
+        icon: mdi:gas-station-outline
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.vehicle_primary_fuel_low_level
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-car
+      - type: entity
+        entity: binary_sensor.vehicle_primary_tire_pressure_all
+        name: Tire pressure
+        icon: mdi:car-tire-alert
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.vehicle_primary_tire_pressure_all
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-car
+      - type: entity
+        entity: binary_sensor.creta_smart_key_battery_warning
+        name: Car key battery
+        icon: mdi:key-wireless
+        color: amber
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: binary_sensor.creta_smart_key_battery_warning
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.vehicle_primary_car_battery_level
+        name: Low 12 V battery
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.vehicle_primary_car_battery_level
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.botao_portao_garagem_battery
+        name: Low battery · gate button
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.botao_portao_garagem_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.controlador_ir_battery
+        name: Low battery · IR controller
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.controlador_ir_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_portao_garagem_carros_battery
+        name: Low battery · car gate
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_portao_garagem_carros_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_portao_entrada_pedestres_battery
+        name: Low battery · pedestrian gate
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_portao_entrada_pedestres_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_escritorio_battery
+        name: Low battery · office door
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_escritorio_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_principal_battery
+        name: Low battery · front door
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_principal_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_lateral_battery
+        name: Low battery · side door
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_lateral_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_quarto_principal_battery
+        name: Low battery · main bedroom door
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_quarto_principal_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_janela_quarto_principal_battery
+        name: Low battery · main bedroom window
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_janela_quarto_principal_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.sensor_porta_quarto_secundario_battery
+        name: Low battery · second bedroom door
+        icon: mdi:battery-alert-variant-outline
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.sensor_porta_quarto_secundario_battery
+            below: 26
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/batteries
+      - type: entity
+        entity: sensor.atualizacao_dietpi
+        name: Failed · system packages
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_dietpi
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_core
+        name: Failed · Home Assistant
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_core
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_containers
+        name: Failed · house services
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_containers
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_tailscale
+        name: Failed · Tailscale
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_tailscale
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_vault
+        name: Failed · vault
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_vault
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.atualizacao_codex
+        name: Failed · Codex
+        icon: mdi:package-variant-remove
+        color: red
+        show_name: true
+        show_state: true
+        state_content: last_changed
+        visibility:
+          - condition: state
+            entity: sensor.atualizacao_codex
+            state:
+              - failed
+              - rollback
+              - conflict
+              - blocked
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.raspberry_host_packages
+        name: System packages waiting
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: numeric_state
+            entity: sensor.raspberry_host_packages
+            above: 0
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: sensor.raspberry_host_packages
+        name: Raspberry Pi restart needed
+        icon: mdi:restart-alert
+        color: amber
+        show_name: true
+        show_state: true
+        visibility:
+          - condition: template
+            value_template: "{{ state_attr('sensor.raspberry_host_packages', 'reboot_required') == true }}"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.alexa_media_player_update
+        name: Update · Alexa Media
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.alexa_media_player_update
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.kia_uvo_hyundai_bluelink_update
+        name: Update · Kia / Bluelink
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.kia_uvo_hyundai_bluelink_update
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.moni_mobile_alarm_update
+        name: Update · Moni alarm
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.moni_mobile_alarm_update
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.slzb_mrw10u_core_firmware
+        name: Update · SLZB core
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.slzb_mrw10u_core_firmware
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
+      - type: entity
+        entity: update.slzb_mrw10u_zigbee_firmware_2
+        name: Update · Zigbee radio
+        icon: mdi:package-up
+        color: blue
+        show_name: true
+        show_state: true
+        state_content: latest_version
+        visibility:
+          - condition: state
+            entity: update.slzb_mrw10u_zigbee_firmware_2
+            state: "on"
+        tap_action:
+          action: more-info
+        hold_action:
+          action: navigate
+          navigation_path: /house-system/updates
     sections:
       - type: grid
         cards:
@@ -54,7 +1243,7 @@ views:
             icon: mdi:shield-home-outline
             tap_action:
               action: navigate
-              navigation_path: /seguranca-en/resumo
+              navigation_path: /house-home/security
           - type: entities
             show_header_toggle: false
             state_color: true
@@ -63,11 +1252,8 @@ views:
             entities:
               - type: conditional
                 conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state:
-                      - closed
-                      - not_closed
+                  - condition: template
+                    value_template: "{{ is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'on') or (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'garage') or {}).get('position') == 'closed') }}"
                 row:
                   entity: binary_sensor.sensor_portao_garagem_carros_contact
                   name: Car gate
@@ -75,16 +1261,13 @@ views:
                   secondary_info: last-changed
                   tap_action:
                     action: navigate
-                    navigation_path: /seguranca-en/acessos
+                    navigation_path: /house-home/security
                   hold_action:
                     action: none
               - type: conditional
                 conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state_not:
-                      - closed
-                      - not_closed
+                  - condition: template
+                    value_template: "{{ not (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'on') or (is_state('binary_sensor.sensor_portao_garagem_carros_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'garage') or {}).get('position') == 'closed')) }}"
                 row:
                   type: text
                   name: Car gate
@@ -132,11 +1315,8 @@ views:
             entities:
               - type: conditional
                 conditions:
-                  - condition: state
-                    entity: sensor.security_access_pedestrian
-                    state:
-                      - closed
-                      - not_closed
+                  - condition: template
+                    value_template: "{{ is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'on') or (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'pedestrian') or {}).get('position') == 'closed') }}"
                 row:
                   entity: binary_sensor.sensor_portao_entrada_pedestres_contact
                   name: Pedestrian gate
@@ -144,16 +1324,13 @@ views:
                   secondary_info: last-changed
                   tap_action:
                     action: navigate
-                    navigation_path: /seguranca-en/acessos
+                    navigation_path: /house-home/security
                   hold_action:
                     action: none
               - type: conditional
                 conditions:
-                  - condition: state
-                    entity: sensor.security_access_pedestrian
-                    state_not:
-                      - closed
-                      - not_closed
+                  - condition: template
+                    value_template: "{{ not (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'on') or (is_state('binary_sensor.sensor_portao_entrada_pedestres_contact', 'off') and has_value('sensor.security_overview') and (state_attr('sensor.security_overview', 'pedestrian') or {}).get('position') == 'closed')) }}"
                 row:
                   type: text
                   name: Pedestrian gate
@@ -193,124 +1370,287 @@ views:
                     action: none
                   hold_action:
                     action: none
-          - type: heading
-            heading: Office door
-            heading_style: subtitle
-            icon: mdi:door-closed
-            visibility:
-              - condition: state
-                entity: binary_sensor.sensor_porta_escritorio_contact
-                state: "off"
-              - condition: state
-                entity: sensor.security_access_office
-                state: closed
+          - type: custom:alarm-actions-card
+            title: Siren, lights and smoke
+            text: Set off at once, with confirmation; stop shows while something is on
+            label: To be constructed
+            entity: sensor.alarme_externo
+            actions:
+              siren: button.alarme_externo_sirene
+              lights: button.alarme_externo_luzes
+              smoke: button.alarme_externo_fumaca
+            stop: button.alarme_externo_parar
             grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-            badges:
-              - type: entity
-                entity: binary_sensor.sensor_porta_escritorio_contact
-                show_state: true
-                show_icon: false
-                tap_action:
-                  action: more-info
-          - type: tile
-            entity: binary_sensor.sensor_porta_escritorio_contact
-            name: Office door · Not closed
-            icon: mdi:door-open
+              columns: full
+          - type: custom:new-sensors-card
+            title: House alert
+            icon: mdi:alarm-light-outline
+            active_only: true
+            color: red
+            since: true
+            grid_options:
+              columns: full
+            classes:
+              - smoke
+              - gas
+              - carbon_monoxide
+              - moisture
+              - heat
+              - safety
+              - vibration
+          - type: custom:new-sensors-card
+            title: Low battery
+            icon: mdi:battery-alert-variant-outline
+            below: 26
             color: amber
-            state_content: last_changed
-            visibility:
-              - condition: state
-                entity: binary_sensor.sensor_porta_escritorio_contact
-                state: "on"
-              - condition: state
-                entity: sensor.security_access_office
-                state: not_closed
             grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-            icon_tap_action:
-              action: more-info
-            hold_action:
-              action: none
-          - type: heading
-            heading: NVR · Ping
-            heading_style: subtitle
-            icon: mdi:video-box
-            visibility:
-              - condition: state
-                entity: binary_sensor.cftv_nvr_online
-                state:
-                  - "off"
-                  - "on"
-            grid_options:
-              columns: 12
-            badges:
-              - type: entity
-                entity: binary_sensor.cftv_nvr_online
-                show_state: true
-                show_icon: false
-                tap_action:
-                  action: more-info
-          - type: heading
-            heading: NVR · No reading
-            heading_style: subtitle
-            icon: mdi:video-box
-            visibility:
-              - condition: state
-                entity: binary_sensor.cftv_nvr_online
-                state_not:
-                  - "off"
-                  - "on"
-            grid_options:
-              columns: 12
-          - type: heading
-            heading: Access
-            heading_style: subtitle
-            icon: mdi:history
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-          - type: heading
-            heading: Cameras
-            heading_style: subtitle
-            icon: mdi:cctv
-            grid_options:
-              columns: 6
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/cameras
-          - type: markdown
-            text_only: true
-            content: "{% from 'security.jinja' import security %} {{ security('notice', 'en', '') }}"
+              columns: full
+            classes:
+              - battery
+            exclude:
+              - sensor.sensor_portao_garagem_carros_battery
+              - sensor.sensor_portao_entrada_pedestres_battery
+              - sensor.sensor_porta_escritorio_battery
+              - sensor.botao_portao_garagem_battery
+              - sensor.controlador_ir_battery
       - type: grid
-        column_span: 2
         cards:
           - type: heading
-            heading: Office AC
+            heading: Car
+            icon: mdi:car-hatchback
+            tap_action:
+              action: navigate
+              navigation_path: /house-car
+          - type: tile
+            entity: device_tracker.vehicle_primary_location_nodered
+            name: Location
+            icon: mdi:car-hatchback
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /house-car
+          - type: tile
+            entity: sensor.vehicle_primary_fuel_level
+            name: Fuel
+            icon: mdi:gas-station
+          - type: tile
+            entity: sensor.garagem_vehicle_primary_total_driving_range
+            name: Range
+            icon: mdi:map-marker-distance
+          - type: tile
+            entity: input_button.vehicle_primary_lock_now
+            name: Lock doors
+            icon: mdi:lock
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: input_button.press
+              target:
+                entity_id: input_button.vehicle_primary_lock_now
+              confirmation:
+                text: Lock the car doors remotely?
+            icon_tap_action:
+              action: perform-action
+              perform_action: input_button.press
+              target:
+                entity_id: input_button.vehicle_primary_lock_now
+              confirmation:
+                text: Lock the car doors remotely?
+            hold_action:
+              action: none
+            icon_hold_action:
+              action: none
+          - type: tile
+            entity: switch.vehicle_primary_climate
+            name: Start car + AC
+            icon: mdi:car-seat-cooler
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: public_bindings.call
+              data:
+                role: vehicle_primary
+                action: climate_on
+              confirmation:
+                text: Is the car in P with doors and trunk closed and locked? Start the engine and air conditioning remotely?
+            icon_tap_action:
+              action: perform-action
+              perform_action: public_bindings.call
+              data:
+                role: vehicle_primary
+                action: climate_on
+              confirmation:
+                text: Is the car in P with doors and trunk closed and locked? Start the engine and air conditioning remotely?
+            hold_action:
+              action: none
+            icon_hold_action:
+              action: none
+            visibility:
+              - condition: state
+                entity: switch.vehicle_primary_climate
+                state_not: "on"
+          - type: tile
+            entity: switch.vehicle_primary_climate
+            name: Turn off car + AC
+            icon: mdi:car-off
+            hide_state: true
+            tap_action:
+              action: perform-action
+              perform_action: public_bindings.call
+              data:
+                role: vehicle_primary
+                action: climate_off
+              confirmation:
+                text: Turn off the engine and air conditioning remotely?
+            icon_tap_action:
+              action: perform-action
+              perform_action: public_bindings.call
+              data:
+                role: vehicle_primary
+                action: climate_off
+              confirmation:
+                text: Turn off the engine and air conditioning remotely?
+            hold_action:
+              action: none
+            icon_hold_action:
+              action: none
+            visibility:
+              - condition: state
+                entity: switch.vehicle_primary_climate
+                state: "on"
+      - type: grid
+        cards:
+          - type: heading
+            heading: Cameras
+            icon: mdi:cctv
+            tap_action:
+              action: navigate
+              navigation_path: /house-cameras/cameras
+          - type: grid
+            columns: 2
+            square: false
+            grid_options:
+              columns: full
+            cards:
+              - type: custom:camera-still-card
+                card: picture-glance
+                label: Picture
+                title: 01 Portões Frontais
+                camera_image: camera.cftv_01
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /house-cameras/camera-01
+                hold_action:
+                  action: none
+              - type: custom:camera-still-card
+                card: picture-glance
+                label: Picture
+                title: 04 Fachada Interna
+                camera_image: camera.cftv_04
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /house-cameras/camera-04
+                hold_action:
+                  action: none
+              - type: custom:camera-still-card
+                card: picture-glance
+                label: Picture
+                title: 07 Garagem
+                camera_image: camera.cftv_07
+                gate:
+                  button: button.acionar_portao_da_garagem
+                  sensor: sensor.security_access_garage
+                  contact: binary_sensor.sensor_portao_garagem_carros_contact
+                  name: Car gate
+                  text: Operate the car gate?
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /house-cameras/camera-07
+                hold_action:
+                  action: none
+              - type: custom:camera-still-card
+                card: picture-glance
+                label: Picture
+                title: 06 Fundos
+                camera_image: camera.cftv_06
+                camera_view: live
+                aspect_ratio: "16:9"
+                fit_mode: cover
+                entities: []
+                tap_action:
+                  action: navigate
+                  navigation_path: /house-cameras/camera-06
+                hold_action:
+                  action: none
+      - type: grid
+        cards:
+          - type: heading
+            heading: Air conditioner
             icon: mdi:air-conditioner
-            badges:
-              - type: entity
-                entity: climate.ar_condicionado_escritorio
-                show_state: true
-                show_icon: true
-                icon: mdi:thermometer
-                state_content: current_temperature
+          - type: custom:climate-doors-card
+            title: Doors for cooling
+            entity: sensor.security_overview
+            grid_options:
+              columns: full
+            rooms:
+              - name: Office
+                climate: climate.ar_condicionado_escritorio
+                doors:
+                  - role: office
+                    name: door
+                    sensor: sensor_porta_escritorio
+              - name: Main bedroom
+                climate: climate.ar_condicionado_quarto_principal
+                assumed: true
+                doors:
+                  - role: main_bedroom
+                    name: bedroom door
+                    sensor: sensor_porta_quarto_principal
+                  - role: main_bedroom_window
+                    name: bedroom window
+                    sensor: sensor_janela_quarto_principal
+                    kind: window
+              - name: Second bedroom
+                doors:
+                  - role: second_bedroom
+                    name: bedroom door
+                    window: janela do quarto
+                    sensor: sensor_porta_quarto_secundario
+              - name: Living room
+                areas:
+                  - sala_de_estar
+                  - sala_de_tv
+                doors:
+                  - role: main_door
+                    name: main door
+                    sensor: sensor_porta_principal
+                  - role: side_door
+                    name: side door
+                    sensor: sensor_porta_lateral
           - type: tile
             entity: climate.ar_condicionado_escritorio
-            name: Air conditioner
+            name: Office
             icon: mdi:air-conditioner
             state_content:
               - state
               - current_temperature
             tap_action:
+              action: navigate
+              navigation_path: /house-home/rooms
+            icon_tap_action:
               action: toggle
             hold_action:
               action: more-info
@@ -327,126 +1667,122 @@ views:
                   - fan_only
               - type: target-temperature
           - type: tile
-            entity: climate.ar_condicionado_escritorio
-            name: Fan
-            icon: mdi:fan
-            hide_state: true
+            entity: climate.ar_condicionado_quarto_principal
+            name: Main bedroom
+            icon: mdi:air-conditioner
+            state_content:
+              - state
+              - current_temperature
             tap_action:
-              action: none
-            hold_action:
-              action: more-info
-            features_position: bottom
-            features:
-              - type: climate-fan-modes
-                style: dropdown
-                fan_modes:
-                  - auto
-                  - low
-                  - low_mid
-                  - medium
-                  - mid_high
-                  - high
-          - type: tile
-            entity: climate.ar_condicionado_escritorio
-            name: Swing
-            icon: mdi:arrow-oscillating
-            hide_state: true
-            tap_action:
-              action: none
-            hold_action:
-              action: more-info
-            features_position: bottom
-            features:
-              - type: climate-swing-modes
-                style: dropdown
-                swing_modes:
-                  - "on"
-                  - "off"
-          - type: tile
-            entity: switch.ar_condicionado_escritorio_lighting
-            name: Display light
-            icon: mdi:led-on
-            hide_state: true
-            tap_action:
+              action: navigate
+              navigation_path: /house-home/rooms
+            icon_tap_action:
               action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 12
             features_position: bottom
             features:
-              - type: toggle
-          - type: tile
-            entity: number.ar_condicionado_escritorio_sleep_timer
-            name: Sleep timer
-            icon: mdi:timer-outline
-            hide_state: true
-            features_position: bottom
-            features:
-              - type: numeric-input
-                style: buttons
+              - type: climate-hvac-modes
+                style: icons
+                hvac_modes:
+                  - "off"
+                  - cool
+              - type: target-temperature
       - type: grid
         cards:
           - type: heading
-            heading: Lights
-            icon: mdi:lightbulb-group-outline
+            heading: Rooms
+            icon: mdi:floor-plan
+          - type: heading
+            heading: Tap a name to open, an icon to switch on
+            heading_style: subtitle
           - type: tile
             entity: switch.lampadas_garagem
             name: Garage
             icon: mdi:garage-variant
             tap_action:
+              action: navigate
+              navigation_path: /house-home/rooms
+            icon_tap_action:
               action: toggle
+            hold_action:
+              action: more-info
           - type: tile
-            entity: switch.refletor_portao_carros
-            name: Gate floodlight
-            icon: mdi:spotlight-beam
+            entity: climate.ar_condicionado_escritorio
+            name: Office
+            hide_state: true
+            icon: mdi:desk
             tap_action:
+              action: navigate
+              navigation_path: /house-home/rooms
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: more-info
+          - type: tile
+            entity: climate.ar_condicionado_quarto_principal
+            name: Main bedroom
+            hide_state: true
+            icon: mdi:bed-king-outline
+            tap_action:
+              action: navigate
+              navigation_path: /house-home/rooms
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: more-info
+          - type: tile
+            entity: switch.abajour_sala_de_estar
+            name: Living room
+            icon: mdi:sofa-outline
+            tap_action:
+              action: navigate
+              navigation_path: /house-home/rooms
+            icon_tap_action:
               action: toggle
+            hold_action:
+              action: more-info
+          - type: tile
+            entity: media_player.samsung_qn90ba_50_qn50qn90bagxzd
+            name: TV room
+            icon: mdi:television
+            tap_action:
+              action: navigate
+              navigation_path: /house-home/rooms
+            icon_tap_action:
+              action: none
+            hold_action:
+              action: more-info
           - type: tile
             entity: switch.lampada_varanda
             name: Porch
             icon: mdi:outdoor-lamp
             tap_action:
+              action: navigate
+              navigation_path: /house-home/rooms
+            icon_tap_action:
               action: toggle
+            hold_action:
+              action: more-info
           - type: tile
             entity: switch.refletores_jardim
             name: Garden
-            icon: mdi:spotlight-beam
+            icon: mdi:flower
             tap_action:
+              action: navigate
+              navigation_path: /house-home/garden
+            icon_tap_action:
               action: toggle
-          - type: tile
-            entity: switch.abajour_sala_de_estar
-            name: Living room lamp
-            icon: mdi:floor-lamp
+            hold_action:
+              action: more-info
+          - type: area
+            area: cozinha
+            display_type: compact
             grid_options:
-              columns: 12
-            tap_action:
-              action: toggle
-      - type: grid
-        cards:
-          - type: heading
-            heading: Car
-            icon: mdi:car-hatchback
-            tap_action:
-              action: navigate
-              navigation_path: /creta-en
-          - type: tile
-            entity: device_tracker.vehicle_primary_location_nodered
-            name: Location
-            icon: mdi:car-hatchback
-            tap_action:
-              action: navigate
-              navigation_path: /creta-en
-          - type: tile
-            entity: lock.vehicle_primary_door_lock
-            name: Doors
-            tap_action:
-              action: navigate
-              navigation_path: /creta-en
-          - type: tile
-            entity: sensor.vehicle_primary_fuel_level
-            name: Fuel
-            icon: mdi:gas-station
-          - type: tile
-            entity: sensor.garagem_vehicle_primary_total_driving_range
-            name: Range
-            icon: mdi:map-marker-distance
+              columns: 6
+            navigation_path: /home/areas-cozinha
       - type: grid
         cards:
           - type: heading
@@ -472,29 +1808,27 @@ views:
               perform_action: button.press
               target:
                 entity_id: button.ler_mensagem_na_alexa
-          - type: tile
-            entity: input_text.alexa_mensagem
-            name: Dinner is ready
-            icon: mdi:silverware-fork-knife
-            hide_state: true
-            vertical: true
+          - type: button
+            name: Food is ready
+            show_icon: false
             grid_options:
               columns: 4
+              rows: 1
             tap_action:
               action: perform-action
               perform_action: input_text.set_value
               target:
                 entity_id: input_text.alexa_mensagem
               data:
-                value: O jantar está pronto!
-          - type: tile
-            entity: input_text.alexa_mensagem
+                value: A comida está pronta!
+            hold_action:
+              action: none
+          - type: button
             name: On my way
-            icon: mdi:car-arrow-right
-            hide_state: true
-            vertical: true
+            show_icon: false
             grid_options:
               columns: 4
+              rows: 1
             tap_action:
               action: perform-action
               perform_action: input_text.set_value
@@ -502,14 +1836,14 @@ views:
                 entity_id: input_text.alexa_mensagem
               data:
                 value: Estou chegando em casa.
-          - type: tile
-            entity: input_text.alexa_mensagem
+            hold_action:
+              action: none
+          - type: button
             name: Come down
-            icon: mdi:stairs-down
-            hide_state: true
-            vertical: true
+            show_icon: false
             grid_options:
               columns: 4
+              rows: 1
             tap_action:
               action: perform-action
               perform_action: input_text.set_value
@@ -517,108 +1851,65 @@ views:
                 entity_id: input_text.alexa_mensagem
               data:
                 value: Desce aqui, por favor.
-  - title: Rooms
-    path: ambientes
+            hold_action:
+              action: none
+          - type: button
+            name: Time to go
+            show_icon: false
+            grid_options:
+              columns: 4
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: input_text.set_value
+              target:
+                entity_id: input_text.alexa_mensagem
+              data:
+                value: Está na hora de sair. Vamos?
+            hold_action:
+              action: none
+          - type: button
+            name: Delivery here
+            show_icon: false
+            grid_options:
+              columns: 4
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: input_text.set_value
+              target:
+                entity_id: input_text.alexa_mensagem
+              data:
+                value: Chegou uma entrega. Alguém pode receber?
+            hold_action:
+              action: none
+          - type: button
+            name: Call me
+            show_icon: false
+            grid_options:
+              columns: 4
+              rows: 1
+            tap_action:
+              action: perform-action
+              perform_action: input_text.set_value
+              target:
+                entity_id: input_text.alexa_mensagem
+              data:
+                value: Me liga quando puder, por favor.
+            hold_action:
+              action: none
+  - title: Rooms and routine
+    path: rooms
     type: sections
     max_columns: 3
+    dense_section_placement: true
     sections:
       - type: grid
+        row_span: 2
         cards:
-          - type: heading
-            heading: Garage
-            icon: mdi:garage
-            heading_style: title
-          - type: tile
-            entity: switch.lampadas_garagem
-            name: Lights
-            icon: mdi:lightbulb-outline
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: switch.refletor_portao_carros
-            name: Gate floodlight
-            icon: mdi:spotlight-beam
-            tap_action:
-              action: toggle
-          - type: entities
-            show_header_toggle: false
-            state_color: true
-            grid_options:
-              columns: 12
-            entities:
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state:
-                      - closed
-                      - not_closed
-                row:
-                  entity: binary_sensor.sensor_portao_garagem_carros_contact
-                  name: Car gate
-                  icon: mdi:garage
-                  secondary_info: last-changed
-                  tap_action:
-                    action: more-info
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state_not:
-                      - closed
-                      - not_closed
-                row:
-                  type: text
-                  name: Car gate
-                  icon: mdi:garage
-                  text: Unconfirmed
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_da_garagem
-                    state_not: unavailable
-                row:
-                  type: button
-                  entity: button.acionar_portao_da_garagem
-                  name: Open or close
-                  icon: mdi:button-pointer
-                  action_name: Operate
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.acionar_portao_da_garagem
-                    confirmation:
-                      text: Operate the car gate?
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_da_garagem
-                    state: unavailable
-                row:
-                  type: simple-entity
-                  entity: button.acionar_portao_da_garagem
-                  name: Control
-                  icon: mdi:button-pointer
-                  tap_action:
-                    action: none
-                  hold_action:
-                    action: none
-          - type: tile
-            entity: device_tracker.vehicle_primary_location_nodered
-            name: Car
-            icon: mdi:car-hatchback
-            tap_action:
-              action: navigate
-              navigation_path: /creta-en
           - type: heading
             heading: Office
             icon: mdi:desk
-            heading_style: subtitle
             badges:
               - type: entity
                 entity: climate.ar_condicionado_escritorio
@@ -626,29 +1917,6 @@ views:
                 show_icon: true
                 icon: mdi:thermometer
                 state_content: current_temperature
-          - type: tile
-            entity: climate.ar_condicionado_escritorio
-            name: Air conditioner
-            icon: mdi:air-conditioner
-            state_content:
-              - state
-              - current_temperature
-            tap_action:
-              action: toggle
-            hold_action:
-              action: more-info
-            grid_options:
-              columns: 12
-            features_position: bottom
-            features:
-              - type: climate-hvac-modes
-                style: icons
-                hvac_modes:
-                  - "off"
-                  - cool
-                  - dry
-                  - fan_only
-              - type: target-temperature
           - type: tile
             entity: climate.ar_condicionado_escritorio
             name: Fan
@@ -704,302 +1972,26 @@ views:
             features:
               - type: numeric-input
                 style: buttons
-          - type: heading
-            heading: Garden
-            icon: mdi:flower
-            heading_style: subtitle
-          - type: tile
-            entity: switch.refletores_jardim
-            name: Floodlights
-            icon: mdi:spotlight-beam
+          - type: custom:new-in-room-card
+            label: New here
+            switch_label: painel_dos_comodos
+            areas:
+              - escritorio
+            exclude:
+              - climate.ar_condicionado_escritorio
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
             grid_options:
-              columns: 12
-            tap_action:
-              action: toggle
-      - type: grid
-        cards:
-          - type: heading
-            heading: Ground floor
-            icon: mdi:home-floor-g
-            heading_style: title
-          - type: heading
-            heading: Living room
-            icon: mdi:sofa-outline
-            heading_style: subtitle
-          - type: tile
-            entity: switch.abajour_sala_de_estar
-            name: Lamp
-            icon: mdi:floor-lamp
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: vacuum.sala_de_estar_robo_aspirador
-            name: Vacuum
-          - type: heading
-            heading: TV room
-            icon: mdi:television
-            heading_style: subtitle
-          - type: tile
-            entity: media_player.samsung_qn90ba_50_qn50qn90bagxzd
-            name: Living room TV
-            grid_options:
-              columns: 12
-          - type: heading
-            heading: Porch
-            icon: mdi:flower-outline
-            heading_style: subtitle
-          - type: tile
-            entity: switch.lampada_varanda
-            name: Light
-            icon: mdi:outdoor-lamp
-            grid_options:
-              columns: 12
-            tap_action:
-              action: toggle
-          - type: area
-            area: cozinha
-            display_type: compact
-            grid_options:
-              columns: 12
-            navigation_path: /home/areas-cozinha
-      - type: grid
-        cards:
-          - type: heading
-            heading: Upper floor
-            icon: mdi:home-floor-1
-            heading_style: title
+              columns: full
           - type: heading
             heading: Main bedroom
             icon: mdi:bed-king-outline
-            heading_style: subtitle
-          - type: area
-            area: bedroom
-            display_type: compact
+          - type: button
+            name: AC display light
+            show_icon: false
             grid_options:
               columns: 12
-            navigation_path: /home/areas-bedroom
-          - type: heading
-            heading: Main bedroom AC
-            icon: mdi:air-conditioner
-            heading_style: title
-          - type: heading
-            heading: Select a temperature to turn on or adjust
-            heading_style: subtitle
-          - type: button
-            name: 17 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "17"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 18 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "18"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 19 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "19"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 20 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "20"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 21 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "21"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 22 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "22"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 23 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "23"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 24 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "24"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 25 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "25"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 26 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "26"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 27 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "27"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 28 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "28"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 29 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "29"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: 30 °C
-            show_icon: false
-            grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "30"
-                retain: false
-            hold_action:
-              action: none
-          - type: button
-            name: Display
-            show_icon: false
-            grid_options:
-              columns: 3
               rows: 1
             tap_action:
               action: perform-action
@@ -1010,34 +2002,396 @@ views:
                 retain: false
             hold_action:
               action: none
-          - type: button
-            name: "Off"
-            show_icon: false
+          - type: area
+            area: bedroom
+            display_type: compact
             grid_options:
-              columns: 3
-              rows: 1
-            tap_action:
-              action: perform-action
-              perform_action: mqtt.publish
-              data:
-                topic: home/bedroom/ac/intent
-                payload: "off"
-                retain: false
-            hold_action:
-              action: none
+              columns: 12
+            navigation_path: /home/areas-bedroom
+          - type: custom:new-in-room-card
+            label: New here
+            switch_label: painel_dos_comodos
+            areas:
+              - bedroom
+            exclude:
+              - climate.ar_condicionado_quarto_principal
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
           - type: heading
-            heading: Whole house
-            icon: mdi:speaker-multiple
-            heading_style: subtitle
+            heading: Living areas
+            icon: mdi:sofa-outline
+          - type: tile
+            entity: switch.abajour_sala_de_estar
+            name: Living room lamp
+            icon: mdi:floor-lamp
+            grid_options:
+              columns: 12
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: media_player.samsung_qn90ba_50_qn50qn90bagxzd
+            name: Living room TV
+            grid_options:
+              columns: 12
           - type: tile
             entity: media_player.todo_lugar
             name: Alexa everywhere
             icon: mdi:speaker-multiple
-  - title: Alarm and presence
-    path: seguranca
+            grid_options:
+              columns: 12
+          - type: custom:new-in-room-card
+            label: New here
+            switch_label: painel_dos_comodos
+            areas:
+              - sala_de_estar
+              - sala_de_tv
+            exclude:
+              - switch.abajour_sala_de_estar
+              - media_player.samsung_qn90ba_50_qn50qn90bagxzd
+              - vacuum.sala_de_estar_robo_aspirador
+              - media_player.todo_lugar
+              - vacuum.lds_robot
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+          - type: custom:reserved-place-card
+            title: TV and sound
+            text: TV and soundbar controls, and automatic turn-off
+            label: To be constructed
+            grid_options:
+              columns: full
+      - type: grid
+        row_span: 2
+        cards:
+          - type: heading
+            heading: House calendar
+            icon: mdi:calendar
+          - type: calendar
+            initial_view: listWeek
+            entities:
+              - calendar.casa
+      - type: grid
+        cards:
+          - type: heading
+            heading: Garage and outdoors
+            icon: mdi:outdoor-lamp
+          - type: tile
+            entity: switch.lampadas_garagem
+            name: Garage
+            icon: mdi:garage-variant
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.refletor_portao_carros
+            name: Gate floodlight
+            icon: mdi:spotlight-beam
+            tap_action:
+              action: toggle
+          - type: tile
+            entity: switch.lampada_varanda
+            name: Porch
+            icon: mdi:outdoor-lamp
+            tap_action:
+              action: toggle
+          - type: custom:new-in-room-card
+            label: New here
+            switch_label: painel_dos_comodos
+            areas:
+              - garagem
+              - varanda
+              - externo
+            exclude:
+              - switch.lampadas_garagem
+              - switch.refletor_portao_carros
+              - switch.lampada_varanda
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+          - type: custom:reserved-place-card
+            title: Floodlight on the way out
+            text: Stays on until the gate confirms it is closed
+            label: To be constructed
+            grid_options:
+              columns: full
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Vacuum
+            icon: mdi:robot-vacuum
+          - type: custom:vacuum-card
+            entity: vacuum.sala_de_estar_robo_aspirador
+            label: Clean
+            battery: sensor.sala_de_estar_robo_aspirador_battery
+            time: sensor.sala_de_estar_robo_aspirador_cleaning_time
+            area: sensor.sala_de_estar_robo_aspirador_cleaned_area
+            water: select.sala_de_estar_robo_aspirador_mopping
+            quiet: switch.sala_de_estar_robo_aspirador_do_not_disturb
+            volume: number.sala_de_estar_robo_aspirador_volume
+            problem: binary_sensor.sala_de_estar_robo_aspirador_problem
+            grid_options:
+              columns: full
+          - type: picture-elements
+            image: !include robot_map.yaml
+            elements: []
+            grid_options:
+              columns: 18
+          - type: custom:reserved-place-card
+            title: Vacuum schedule
+            text: Next and last cleaning
+            label: To be constructed
+            grid_options:
+              columns: 18
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Dog feeder
+            icon: mdi:paw
+          - type: custom:feeder-card
+            label: Serve
+            report: sensor.area_de_servico_comedouro_cachorros_feed_report
+            status: sensor.area_de_servico_comedouro_cachorros_status
+            feed: number.area_de_servico_comedouro_cachorros_manual_feed
+            plan: text.comedouro_cachorros_meal_plan
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: custom:reserved-place-card
+            title: Why it happened
+            text: Latest automation decisions, in a short list
+            label: To be constructed
+            grid_options:
+              columns: full
+      - type: grid
+        column_span: 3
+        cards:
+          - type: custom:new-in-room-card
+            label: New here
+            others: true
+            switch_label: painel_dos_comodos
+            areas:
+              - escritorio
+              - bedroom
+              - sala_de_estar
+              - sala_de_tv
+              - garagem
+              - jardim
+              - varanda
+              - externo
+              - area_gourmet
+            exclude:
+              - climate.ar_condicionado_quarto_principal
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+          - type: custom:new-sensors-card
+            label: Times
+            title: Climate and light
+            text: Temperature, humidity, light and air show up here by themselves once paired
+            icon: mdi:home-thermometer-outline
+            grid_options:
+              columns: full
+            classes:
+              - temperature
+              - humidity
+              - illuminance
+              - carbon_dioxide
+              - pm25
+              - volatile_organic_compounds
+  - title: Gardens and gourmet area
+    path: garden
     type: sections
     max_columns: 3
+    dense_section_placement: true
     sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Garden soil
+            icon: mdi:sprout
+          - type: custom:garden-soil-card
+            title: Garden soil
+            text: Moisture, temperature and light of each garden show up here by themselves once the sensor is paired
+            label: To be constructed
+            dry: 30
+            wet: 70
+            grid_options:
+              columns: full
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Watering
+            icon: mdi:sprinkler-variant
+          - type: custom:reserved-place-card
+            title: Water now
+            text: Start and stop each garden, with watering time and confirmation; shows the last watering
+            label: To be constructed
+            icon: mdi:sprinkler-variant
+            grid_options:
+              columns: 12
+          - type: custom:reserved-place-card
+            title: Days and times
+            text: Weekdays, time and watering time of each garden; shows the next one
+            label: To be constructed
+            icon: mdi:calendar-clock
+            grid_options:
+              columns: 12
+          - type: custom:reserved-place-card
+            title: Watering by the soil
+            text: Waters when the soil dries, skips if it is moist or rain is coming, and says why
+            label: To be constructed
+            icon: mdi:water-check
+            grid_options:
+              columns: 12
+      - type: grid
+        cards:
+          - type: heading
+            heading: Garden lights
+            icon: mdi:spotlight-beam
+          - type: tile
+            entity: switch.refletores_jardim
+            name: Garden floodlights
+            icon: mdi:spotlight-beam
+            tap_action:
+              action: toggle
+          - type: custom:new-in-room-card
+            label: New here
+            switch_label: painel_dos_comodos
+            areas:
+              - jardim
+            exclude:
+              - switch.refletores_jardim
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+      - type: grid
+        cards:
+          - type: heading
+            heading: Gourmet area lights
+            icon: mdi:grill-outline
+          - type: custom:new-in-room-card
+            title: Gourmet area lights
+            text: They show up here by themselves once the light is in the Área gourmet of Home Assistant
+            label: New here
+            icon: mdi:outdoor-lamp
+            switch_label: painel_dos_comodos
+            areas:
+              - area_gourmet
+            exclude_platforms:
+              - alexa_media
+              - kia_uvo
+            grid_options:
+              columns: full
+  - title: Security
+    path: security
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Doors, gates and windows
+            icon: mdi:door
+          - type: custom:openings-card
+            title: Openings
+            entity: sensor.security_overview
+            grid_options:
+              columns: full
+            places:
+              - role: garage
+                name: Garage gate
+                sensor: sensor_portao_garagem_carros
+                kind: garage
+                camera: /house-cameras/camera-07
+                button_battery: sensor.botao_portao_garagem_battery
+              - role: pedestrian
+                name: Pedestrian gate
+                sensor: sensor_portao_entrada_pedestres
+                kind: gate
+                female: true
+                camera: /house-cameras/camera-01
+              - role: main_door
+                name: Main door
+                sensor: sensor_porta_principal
+                kind: door
+                female: true
+              - role: side_door
+                name: Side door
+                sensor: sensor_porta_lateral
+                kind: door
+                female: true
+              - role: office
+                name: Office door
+                sensor: sensor_porta_escritorio
+                kind: door
+                female: true
+              - role: main_bedroom
+                name: Main bedroom door
+                sensor: sensor_porta_quarto_principal
+                female: true
+              - role: main_bedroom_window
+                name: Main bedroom window
+                sensor: sensor_janela_quarto_principal
+                kind: window
+                female: true
+              - role: second_bedroom
+                name: Second bedroom
+                sensor: sensor_porta_quarto_secundario
+          - type: custom:new-sensors-card
+            title: Other doors and windows
+            icon: mdi:door-open
+            since: true
+            days: 3
+            label: Times
+            grid_options:
+              columns: full
+            classes:
+              - door
+              - window
+              - opening
+              - garage_door
+            exclude:
+              - binary_sensor.sensor_portao_garagem_carros_contact
+              - binary_sensor.sensor_portao_entrada_pedestres_contact
+              - binary_sensor.sensor_porta_escritorio_contact
+              - binary_sensor.sensor_porta_principal_contact
+              - binary_sensor.sensor_porta_lateral_contact
+              - binary_sensor.sensor_porta_quarto_principal_contact
+              - binary_sensor.sensor_janela_quarto_principal_contact
+              - binary_sensor.sensor_porta_quarto_secundario_contact
+          - type: custom:reserved-place-card
+            title: New garage button
+            text: One press operates the gate, like today's button; battery and signal go here
+            label: To be constructed
+            icon: mdi:gesture-tap-button
+            grid_options:
+              columns: 18
+          - type: custom:reserved-place-card
+            title: Two pedestrian gate buttons
+            text: One press opens the gate, like today's garage button; battery and signal of each go here
+            label: To be constructed
+            icon: mdi:gesture-tap-button
+            grid_options:
+              columns: 18
       - type: grid
         cards:
           - type: heading
@@ -1053,333 +2407,144 @@ views:
                 modes:
                   - armed_away
                   - disarmed
-          - type: heading
-            heading: Presence
-            icon: mdi:account-group-outline
-            heading_style: subtitle
-          - type: tile
-            entity: device_tracker.resident_primary_location
-            tap_action:
-              action: navigate
-              navigation_path: /map
-          - type: tile
-            entity: device_tracker.resident_secondary_location
-            tap_action:
-              action: navigate
-              navigation_path: /map
+          - type: custom:reserved-place-card
+            title: Away mode
+            text: State and button, with confirmation
+            label: To be constructed
+            grid_options:
+              columns: full
+          - type: custom:alarm-actions-card
+            title: Set off the alarm
+            text: Siren, lights and smoke, at once or by the sensors, always with confirmation
+            label: To be constructed
+            entity: sensor.alarme_externo
+            actions:
+              siren: button.alarme_externo_sirene
+              lights: button.alarme_externo_luzes
+              smoke: button.alarme_externo_fumaca
+            stop: button.alarme_externo_parar
+            arm: switch.alarme_externo_automatico
+            test: button.alarme_externo_testar
+            grid_options:
+              columns: full
+          - type: custom:alarm-sources-card
+            title: Alarm with sensors and siren
+            text: Sensors and cameras that will set off the alarm; shows which one did
+            label: To be constructed
+            entity: sensor.security_overview
+            presence: 5
+            openings:
+              - sensor_portao_garagem_carros
+              - sensor_portao_entrada_pedestres
+              - sensor_porta_principal
+              - sensor_porta_lateral
+              - sensor_porta_escritorio
+              - sensor_porta_quarto_principal
+              - sensor_janela_quarto_principal
+              - sensor_porta_quarto_secundario
+            grid_options:
+              columns: full
       - type: grid
         cards:
           - type: heading
-            heading: Garage gate
-            icon: mdi:gate
-          - type: button
-            name: Access
-            icon: mdi:gate
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/acessos
-            hold_action:
-              action: none
-          - type: button
-            name: Cameras
-            icon: mdi:cctv
-            icon_height: 24px
-            grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/cameras
-            hold_action:
-              action: none
-          - type: button
-            name: NVR
+            heading: Recorder
             icon: mdi:video-box
-            icon_height: 24px
+          - type: custom:camera-ping-card
+            title: Recorder and cameras
+            entity: sensor.security_overview
             grid_options:
-              columns: 4
-            tap_action:
-              action: navigate
-              navigation_path: /seguranca-en/gravador
-            hold_action:
-              action: none
-          - type: entities
-            show_header_toggle: false
-            state_color: true
-            grid_options:
-              columns: 12
-            entities:
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state:
-                      - closed
-                      - not_closed
-                row:
-                  entity: binary_sensor.sensor_portao_garagem_carros_contact
-                  name: Car gate
-                  icon: mdi:garage
-                  secondary_info: last-changed
-                  tap_action:
-                    action: more-info
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_garage
-                    state_not:
-                      - closed
-                      - not_closed
-                row:
-                  type: text
-                  name: Car gate
-                  icon: mdi:garage
-                  text: Unconfirmed
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_da_garagem
-                    state_not: unavailable
-                row:
-                  type: button
-                  entity: button.acionar_portao_da_garagem
-                  name: Open or close
-                  icon: mdi:button-pointer
-                  action_name: Operate
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.acionar_portao_da_garagem
-                    confirmation:
-                      text: Operate the car gate?
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_da_garagem
-                    state: unavailable
-                row:
-                  type: simple-entity
-                  entity: button.acionar_portao_da_garagem
-                  name: Control
-                  icon: mdi:button-pointer
-                  tap_action:
-                    action: none
-                  hold_action:
-                    action: none
-          - type: tile
-            entity: sensor.botao_portao_garagem_battery
-            name: Physical button
-          - type: entities
-            show_header_toggle: false
-            state_color: true
-            grid_options:
-              columns: 12
-            entities:
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_pedestrian
-                    state:
-                      - closed
-                      - not_closed
-                row:
-                  entity: binary_sensor.sensor_portao_entrada_pedestres_contact
-                  name: Pedestrian gate
-                  icon: mdi:gate
-                  secondary_info: last-changed
-                  tap_action:
-                    action: more-info
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: sensor.security_access_pedestrian
-                    state_not:
-                      - closed
-                      - not_closed
-                row:
-                  type: text
-                  name: Pedestrian gate
-                  icon: mdi:gate
-                  text: Unconfirmed
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_de_pedestres
-                    state_not: unavailable
-                row:
-                  type: button
-                  entity: button.acionar_portao_de_pedestres
-                  name: Open
-                  icon: mdi:button-pointer
-                  action_name: Operate
-                  tap_action:
-                    action: perform-action
-                    perform_action: button.press
-                    target:
-                      entity_id: button.acionar_portao_de_pedestres
-                    confirmation:
-                      text: Open the pedestrian gate?
-                  hold_action:
-                    action: none
-              - type: conditional
-                conditions:
-                  - condition: state
-                    entity: button.acionar_portao_de_pedestres
-                    state: unavailable
-                row:
-                  type: simple-entity
-                  entity: button.acionar_portao_de_pedestres
-                  name: Control
-                  icon: mdi:button-pointer
-                  tap_action:
-                    action: none
-                  hold_action:
-                    action: none
-          - type: heading
-            heading: Car
-            icon: mdi:car-hatchback
-            heading_style: subtitle
-          - type: tile
-            entity: lock.vehicle_primary_door_lock
-            name: Car doors
-            grid_options:
-              columns: 12
-            tap_action:
-              action: navigate
-              navigation_path: /creta-en
-            icon_tap_action:
-              action: navigate
-              navigation_path: /creta-en
+              columns: full
       - type: grid
         cards:
-          - type: heading
-            heading: Outdoor lighting
-            icon: mdi:outdoor-lamp
-          - type: tile
-            entity: switch.refletor_portao_carros
-            name: Gate floodlight
-            icon: mdi:spotlight-beam
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: switch.lampadas_garagem
-            name: Garage
-            icon: mdi:garage-variant
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: switch.lampada_varanda
-            name: Porch
-            icon: mdi:outdoor-lamp
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: switch.refletores_jardim
-            name: Garden
-            icon: mdi:spotlight-beam
-            tap_action:
-              action: toggle
-          - type: tile
-            entity: sensor.security_light_last_decision
-            name: Last automatic decision
+          - type: custom:reserved-place-card
+            title: Recording by channel
+            text: "Each channel: recording or not, and for how long"
+            label: To be constructed
             grid_options:
-              columns: 12
-  - title: Routine
-    path: rotina
-    type: sections
-    max_columns: 3
-    sections:
+              columns: full
+          - type: custom:reserved-place-card
+            title: Camera recognition
+            text: Who appeared, on which camera and when
+            label: To be constructed
+            grid_options:
+              columns: full
+      - type: grid
+        column_span: 3
+        cards:
+          - type: custom:new-sensors-card
+            title: Presence
+            text: The 5 sensors in the garden, garage and gourmet area show up here by themselves once paired, with light level and times
+            light: true
+            icon: mdi:motion-sensor
+            since: true
+            days: 3
+            label: Times
+            grid_options:
+              columns: full
+            classes:
+              - occupancy
+              - motion
+              - presence
+              - moving
       - type: grid
         cards:
+          - type: custom:new-sensors-card
+            label: Times
+            title: Smoke, gas and leaks
+            text: Zigbee sensors show up here by themselves once paired
+            icon: mdi:shield-alert-outline
+            since: true
+            grid_options:
+              columns: full
+            classes:
+              - smoke
+              - gas
+              - carbon_monoxide
+              - moisture
+              - heat
+              - safety
+              - vibration
+      - type: grid
+        column_span: 3
+        cards:
           - type: heading
-            heading: Vacuum
-            icon: mdi:robot-vacuum
-          - type: picture-elements
-            image: !include robot_map.yaml
-            elements: []
-          - type: tile
-            entity: sensor.sala_de_estar_robo_aspirador_cleaning_time
-            name: Time
-            icon: mdi:timer-outline
-            vertical: true
+            heading: Openings and recorder · 3 days
+            icon: mdi:chart-timeline
+          - type: custom:day-times-card
+            title: Gates and recorder
+            label: Times
+            days: 3
             grid_options:
-              columns: 4
-          - type: tile
-            entity: sensor.sala_de_estar_robo_aspirador_cleaned_area
-            name: Area
-            icon: mdi:texture-box
-            vertical: true
-            grid_options:
-              columns: 4
-          - type: tile
-            entity: sensor.sala_de_estar_robo_aspirador_battery
-            name: Battery
-            vertical: true
-            grid_options:
-              columns: 4
-          - type: tile
-            entity: vacuum.sala_de_estar_robo_aspirador
-            name: Robot vacuum
-            grid_options:
-              columns: 12
-            features:
-              - type: vacuum-commands
-                commands:
-                  - start_pause
-                  - return_home
-                  - locate
-          - type: tile
-            entity: select.sala_de_estar_robo_aspirador_mode
-            name: Mode
-          - type: history-graph
-            hours_to_show: 168
+              columns: 18
             entities:
-              - entity: sensor.sala_de_estar_robo_aspirador_cleaned_area
-                name: Cleaned area
-      - type: grid
-        cards:
-          - type: heading
-            heading: Dog feeder
-            icon: mdi:paw
-          - type: tile
-            entity: sensor.area_de_servico_comedouro_cachorros_status
-            name: Feeder status
-            icon: mdi:timer-sand
-          - type: tile
-            entity: sensor.area_de_servico_comedouro_cachorros_feed_report
-            name: Last reported portion
-            icon: mdi:clipboard-text-outline
-          - type: tile
-            entity: number.area_de_servico_comedouro_cachorros_manual_feed
-            name: Dispense food
-            icon: mdi:paw
+              - entity: binary_sensor.sensor_portao_garagem_carros_contact
+                name: Garage
+              - entity: binary_sensor.sensor_portao_entrada_pedestres_contact
+                name: Pedestrian gate
+              - entity: binary_sensor.cftv_nvr_online
+                name: Recorder offline
+                active: "off"
+          - type: custom:day-times-card
+            title: Doors and windows
+            label: Times
+            days: 3
             grid_options:
-              columns: 12
-            tap_action:
-              action: more-info
-          - type: markdown
-            text_only: true
-            grid_options:
-              columns: 12
-            content: Last reported portion, with no confirmed new report. **Dispense food** runs immediately when you release the slider at the selected amount.
-      - type: grid
-        cards:
-          - type: heading
-            heading: Lists and calendar
-            icon: mdi:clipboard-list-outline
-          - type: todo-list
-            entity: todo.shopping_list
-            title: Shopping
-          - type: calendar
-            initial_view: listWeek
+              columns: 18
             entities:
-              - calendar.casa
+              - entity: binary_sensor.sensor_porta_escritorio_contact
+                name: Office
+              - entity: binary_sensor.sensor_porta_principal_contact
+                name: Main door
+                optional: true
+              - entity: binary_sensor.sensor_porta_lateral_contact
+                name: Side door
+                optional: true
+              - entity: binary_sensor.sensor_porta_quarto_principal_contact
+                name: Bedroom door
+                optional: true
+              - entity: binary_sensor.sensor_janela_quarto_principal_contact
+                name: Bedroom window
+                optional: true
+              - entity: binary_sensor.sensor_porta_quarto_secundario_contact
+                name: Second bedroom
+                optional: true

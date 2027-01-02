@@ -17,7 +17,7 @@ BRT = timezone(timedelta(hours=-3))
 
 
 def overview(text):
-    return text.split("    path: detalhes")[0].rsplit("  - title:", 1)[0]
+    return text.split("    path: fuel")[0].rsplit("  - title:", 1)[0]
 
 
 class MileageLayout(unittest.TestCase):

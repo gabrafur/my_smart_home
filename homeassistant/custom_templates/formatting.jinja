@@ -14,3 +14,18 @@
     {{- formatted | replace(".", "#") | replace(",", ".") | replace("#", ",") -}}
   {%- endif -%}
 {%- endmacro %}
+
+{# Age in units that read the same in both languages. relative_time() only speaks English. #}
+{% macro age(value, lang='pt') -%}
+  {%- set since = as_timestamp(value, none) -%}
+  {%- if since is none -%}
+    —
+  {%- else -%}
+    {%- set seconds = [as_timestamp(now()) - since, 0] | max | int -%}
+    {%- if seconds < 60 -%}{{ seconds }} s
+    {%- elif seconds < 3600 -%}{{ seconds // 60 }} min
+    {%- elif seconds < 172800 -%}{{ seconds // 3600 }} h
+    {%- else -%}{{ format_number_ptbr(seconds // 86400) }} {{ 'days' if lang == 'en' else 'dias' }}
+    {%- endif -%}
+  {%- endif -%}
+{%- endmacro %}

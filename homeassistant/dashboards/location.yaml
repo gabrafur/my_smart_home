@@ -1,21 +1,22 @@
 title: Map
+# Who is where, on the native /map address (applied by consolidated_map). Every
+# decision, radius and freshness flag comes from Node-RED; this page only shows it.
 views:
   - title: Map
     path: map
     icon: mdi:map-marker-multiple
     type: sections
-    max_columns: 2
+    max_columns: 3
     dense_section_placement: true
     sections:
       - type: grid
         column_span: 2
+        row_span: 2
         cards:
           - type: heading
             heading: Live locations
-            heading_style: title
             icon: mdi:map-marker-radius
           - type: map
-            title: Locations
             show_all: true
             hours_to_show: 0
             default_zoom: 15
@@ -25,15 +26,46 @@ views:
             theme_mode: auto
             grid_options:
               columns: full
-              rows: 6
+              rows: 8
       - type: grid
         cards:
           - type: heading
-            heading: Current location
-            heading_style: subtitle
+            heading: Who is where
+            icon: mdi:account-group
+          - type: tile
+            entity: device_tracker.resident_primary_location
+            color: green
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: device_tracker.resident_secondary_location
+            color: green
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+          - type: tile
+            entity: device_tracker.vehicle_primary_location_nodered
+            icon: mdi:car
+            color: blue
+            state_content:
+              - state
+              - last_changed
+            grid_options:
+              columns: 12
+            tap_action:
+              action: navigate
+              navigation_path: /house-car-pt
+      - type: grid
+        cards:
+          - type: heading
+            heading: Location in use
             icon: mdi:crosshairs-gps
           - type: markdown
-            title: Current status and source
             content: |-
               {% from 'formatting.jinja' import format_number_ptbr %}
               {% set items = states.device_tracker
@@ -41,91 +73,45 @@ views:
                 | selectattr('attributes.decision_owner', 'eq', 'node_red')
                 | sort(attribute='name') | list %}
               {% if items %}
-              {% for item in items %}
-              {% if item.state == 'home' %}
-                {% set status_icon = '🏠' %}
-                {% set status = 'Home' %}
-              {% elif item.state == 'not_home' %}
-                {% set status_icon = '📍' %}
-                {% set status = 'Away' %}
-              {% elif item.state == 'near_home' %}
-                {% set status_icon = '🚗' %}
-                {% set status = 'Arriving' %}
-              {% elif item.state == 'unavailable' %}
-                {% set status_icon = '⚠️' %}
-                {% set status = 'Unavailable' %}
-              {% elif item.state == 'unknown' %}
-                {% set status_icon = '❔' %}
-                {% set status = 'Unknown' %}
-              {% else %}
-                {% set status_icon = '📍' %}
-                {% set status = item.state
-                  | replace('_', ' ') | title %}
-              {% endif %}
-              ### {{ status_icon }} {{ item.name }}
-
-              **{{ status }}** · location from **{{
-                item.attributes.selected_location_source }}**
-
-              {% if item.attributes.home_radius_m is defined
-                and item.attributes.near_home_radius_m is defined %}
-              Node-RED radii · home **{{
-                format_number_ptbr(item.attributes.home_radius_m, 0) }} m** ·
-              near_home **{{
-                format_number_ptbr(item.attributes.near_home_radius_m, 0) }} m**
-              {% endif %}
-
-              {% if not loop.last %}---{% endif %}
+              | Who | Source | Home | Near |
+              |:--|:--|--:|--:|
+              {% for item in items -%}
+              | **{{ item.name }}** | {{ item.attributes.selected_location_source }} | {{
+                format_number_ptbr(item.attributes.home_radius_m, 0) ~ ' m'
+                if item.attributes.home_radius_m is defined else '—' }} | {{
+                format_number_ptbr(item.attributes.near_home_radius_m, 0) ~ ' m'
+                if item.attributes.near_home_radius_m is defined else '—' }} |
               {% endfor %}
               {% else %}
               No consolidated locations are available.
               {% endif %}
       - type: grid
+        column_span: 3
         cards:
           - type: heading
             heading: Source health
-            heading_style: subtitle
             icon: mdi:clock-check-outline
           - type: markdown
-            title: Last update by source
+            grid_options:
+              columns: full
             content: |-
               {% set items = states.device_tracker
                 | selectattr('attributes.location_sources', 'defined')
                 | selectattr('attributes.decision_owner', 'eq', 'node_red')
                 | sort(attribute='name') | list %}
               {% if items %}
-              {% for item in items %}
-              {% if item.attributes.binding_role == 'vehicle_primary' %}
-                {% set item_icon = '🚙' %}
-              {% else %}
-                {% set item_icon = '📱' %}
-              {% endif %}
-              ### {{ item_icon }} {{ item.name }}
-
+              | Who | Source | Last report | Position |
+              |:--|:--|:--|:--|
+              {% for item in items -%}
               {% for source in item.attributes.location_sources -%}
-              {% if source.reporting_fresh %}
-                {% set source_health = '🟢 Source reporting' %}
-              {% else %}
-                {% set source_health = '🔴 Source not reporting' %}
-              {% endif %}
-              {% if source.position_fresh %}
-                {% set position_status = 'Position changed recently' %}
-              {% else %}
-                {% set position_status = 'Position unchanged' %}
-              {% endif %}
-              **{{ source.name }}** · {{ source_health }}<br>
-              🛰️ {{ position_status }}{% if source.location_observed_at %}
-              since `{{ as_timestamp(source.location_observed_at)
-                | timestamp_custom('%d/%m/%Y %H:%M:%S', true) }}`{% endif %}<br>
-              🔄 Source last reported{% if source.last_updated %}
-              `{{ as_timestamp(source.last_updated)
-                | timestamp_custom('%d/%m/%Y %H:%M:%S', true) }}`{% else %}
-              unknown{% endif %}
-
-              {% if not loop.last %}<br>{% endif %}
-              {% endfor %}
-
-              {% if not loop.last %}---{% endif %}
+              | **{{ item.name }}** | {{ source.name }} | {{
+                '🟢' if source.reporting_fresh else '🔴 Not reporting ·' }} {{
+                relative_time(as_datetime(source.last_updated)) ~ ' ago'
+                if source.last_updated else 'unknown' }} | {{
+                'Changed' if source.position_fresh else 'Unchanged for' }} {{
+                relative_time(as_datetime(source.location_observed_at)) ~ (' ago' if source.position_fresh else '')
+                if source.location_observed_at else '' }} |
+              {% endfor -%}
               {% endfor %}
               {% else %}
               No source updates are available.

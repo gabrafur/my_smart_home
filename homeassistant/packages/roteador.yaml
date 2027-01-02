@@ -69,6 +69,22 @@ command_line:
         - clients
         - known
   - sensor:
+      name: Roteador rede de convidados
+      unique_id: roteador_rede_convidados
+      icon: mdi:account-multiple-outline
+      command: "python3 /config/tools/router_status.py guest"
+      command_timeout: 45
+      scan_interval: 60
+      value_template: "{{ value_json.state }}"
+      json_attributes:
+        - observed_at
+        - available
+        - band_2g
+        - band_5g
+        - until
+        - count
+        - guests
+  - sensor:
       name: Roteador portas com link
       unique_id: roteador_portas
       icon: mdi:ethernet
@@ -200,3 +216,42 @@ script:
           origem: "{{ origem | default('home_assistant') }}"
           acao: unblock_client
           argumentos: "{{ client_id }}"
+  # O painel chama rede_convidados. O Node-RED (rede_convidados) guarda a hora de desligar e chama o segundo script.
+  rede_convidados:
+    alias: Rede de convidados - ligar por um tempo ou desligar
+    icon: mdi:account-multiple-outline
+    mode: queued
+    max: 3
+    fields:
+      hours:
+        description: 3, 6 ou 12 horas; 0 desliga
+        required: true
+        selector:
+          select:
+            options: ["0", "3", "6", "12"]
+    sequence:
+      - event: guest_network_requested
+        event_data:
+          hours: "{{ hours | int(-1) }}"
+  roteador_rede_convidados:
+    alias: Roteador - rede de convidados (uso do Node-RED)
+    description: Liga até a hora dada ou desliga. Sem hora válida, o serviço do roteador recusa ligar.
+    icon: mdi:account-multiple-outline
+    mode: queued
+    max: 3
+    fields:
+      ligar:
+        required: true
+        selector:
+          boolean:
+      ate:
+        description: Hora de desligar, em segundos desde 1970. Obrigatória para ligar.
+        default: 0
+      origem:
+        default: home_assistant
+    sequence:
+      - action: shell_command.roteador_pedido
+        data:
+          origem: "{{ origem | default('home_assistant') }}"
+          acao: set_guest
+          argumentos: "{{ 'on %d' % (ate | default(0) | int(0)) if ligar | bool(false) else 'off' }}"

@@ -46,5 +46,27 @@ class ProjectsMcpMetricsTest(unittest.TestCase):
             self.assertIsNone(result["socket"])
 
 
+class HostPackagesMetricsTest(unittest.TestCase):
+    def read(self, part, age=12):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "status.json"
+            path.write_text(json.dumps({"throttled_hex": "0x0", "collected_at": NOW - age, **({"host_packages": part} if part else {})}))
+            with patch.object(HEALTH, "THROTTLING_STATUS_PATH", path):
+                return HEALTH.host_packages_metrics(NOW)
+
+    def test_count_version_and_check_reach_home_assistant(self):
+        checked = datetime.fromtimestamp(NOW - 3600, timezone.utc).isoformat()
+        result = self.read({"status": "ok", "reason": None, "pending": 2, "checked_at": checked, "dietpi": "10.10.2",
+                            "dietpi_available": "10.11", "reboot_required": True, "names": ["private"]})
+        self.assertEqual((result["pending"], result["dietpi"], result["dietpi_available"], result["reboot_required"], result["checked_at"]),
+                         (2, "10.10.2", "10.11", True, checked))
+        self.assertNotIn("names", result)
+
+    def test_missing_stale_partial_or_invalid_is_never_zero(self):
+        for part, age in ((None, 12), ({"status": "ok", "pending": 0}, 151), ({"status": "partial", "reason": "package_check_stale", "pending": 0}, 12),
+                          ({"status": "ok", "pending": "2"}, 12), ({"status": "ok", "pending": True}, 12)):
+            self.assertIsNone(self.read(part, age)["pending"])
+
+
 if __name__ == "__main__":
     unittest.main()

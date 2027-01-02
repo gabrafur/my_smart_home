@@ -8,6 +8,18 @@ Every new or changed dashboard follows the owner's approved "Casa Vitória" layo
 installed, are in "Design rules" of `docs/DASHBOARDS.en.md`; where a proposal and that document
 differ, the document holds the later decision.
 
+- The owner approved the current layout and asked that it is not undone. Its tabs, sections, order
+  and addresses are in `homeassistant/dashboards/layout.json`, checked by `test_approved_layout.py`.
+  Change that contract only at the owner's request, never to make the test pass.
+- Backlog items with a screen have a reserved place, shown as a “To be constructed” box: replace the
+  box at the `# Espaço reservado:` mark, as in "Protected layout" of `docs/DASHBOARDS.en.md`. Do not choose another place.
+- When a device, integration, reading or function arrives, follow "What to do when something new
+  arrives" of that document: reserved place, automatic area, then the section given by `placement` in
+  `layout.json`. If none fits, show the owner a picture and wait; never create a section, tab or dashboard.
+- Pairing a device ends with its name and area in Home Assistant: the area puts it in its section of Rooms.
+  A relay or plug also needs the label “Painel dos cômodos”; never give it to a gate relay.
+- A plan that deploys a dashboard runs `test_approved_layout.py` on the files going to the house. A
+  change to `layout.json` is at least medium risk and needs the owner's decision.
 - Work only on the page the owner named. If Home Assistant generates that page and it cannot
   receive the content, say so and agree on the destination before creating anything elsewhere.
 - Use Sections with up to three columns, a header, badges for the summary and the `casa` theme.
@@ -15,12 +27,22 @@ differ, the document holds the later decision.
 - Use half-width tiles for commands and simple values, and full width for summaries and charts.
   Do not set custom heights.
 - Use short Portuguese names on the card, with the generated English copy.
-- Write every new page address (dashboard key and view path) in English, in both languages.
+- Addresses are always English, in both languages: dashboard key, tab `path` and links. The
+  Portuguese copy ends in `-pt` (`/house-energy`, `/house-energy-pt`) and shares the tab paths.
 - Show an attention section only while something is wrong. Color means state, never decoration.
 - A physical action asks for confirmation and says what will happen.
+- Own cards only draw; only the feeder, vacuum and alarm cards and the gate button of the garage camera
+  send commands, always the device's native ones.
+- Every live camera uses `custom:camera-still-card`: last picture under 30 minutes, with its age, and
+  full screen in one touch. Camera 07 also has the car gate button, on its page and in full screen.
 - Prefer native cards and add no frontend dependency without need.
 - Deliver everything new with its history on the dashboard, reading through the MCP, documentation
   and memory. Decide for each new actuator whether the MCP may command it; it may by default.
+- An item only ends when Eva and Claude Duet read and explain it correctly: simple attributes, reason and
+  time, as in "What every new item must deliver" of `docs/EXPOSICAO_ENTIDADES_EVA.en.md`. Update guide,
+  memory and, for a new capability, both READMEs, in Portuguese and English.
+- Every service, connection or battery that System watches has a warning badge on Home, shown only while
+  there is a problem.
 
 ## Number formatting in dashboards
 
@@ -100,6 +122,20 @@ Todo painel novo ou alterado segue o layout "Casa Vitória", aprovado pelo propr
 como instaladas, estão em "Regras de desenho" de `docs/DASHBOARDS.md`; quando uma proposta e esse
 documento divergem, o documento traz a decisão mais recente.
 
+- O proprietário aprovou o layout atual e pediu que ele não seja desfeito. Abas, seções, ordem e
+  endereços estão em `homeassistant/dashboards/layout.json`, conferidos por `test_approved_layout.py`.
+  Só altere esse contrato a pedido do proprietário, nunca para o teste passar.
+- Itens do backlog com tela têm espaço reservado, com um quadro “A construir”: troque o quadro na marca
+  `# Espaço reservado:`, como em
+  “Layout protegido” de `docs/DASHBOARDS.md`. Não escolha outro lugar.
+- Quando chegar aparelho, integração, leitura ou função, siga “O que fazer quando chega algo novo”
+  desse documento: espaço reservado, área automática e, por fim, a seção dada por `placement` em
+  `layout.json`. Se nada servir, mostre uma imagem ao proprietário e espere; nunca crie seção, aba ou
+  painel.
+- O pareamento só termina com nome e área no Home Assistant: a área leva o aparelho à seção dele em
+  Cômodos. Relé ou tomada precisa também da etiqueta “Painel dos cômodos”; nunca a dê a relé de portão.
+- Plano que implanta painel roda `test_approved_layout.py` sobre os arquivos que vão para a casa.
+  Mudança em `layout.json` é no mínimo de médio risco e depende da decisão do proprietário.
 - Trabalhe só na página que o proprietário indicou. Se o Home Assistant gera essa página e ela não
   aceita o conteúdo, diga isso e combine o destino antes de criar qualquer coisa em outro lugar.
 - Use Sections com até três colunas, cabeçalho, selos para o resumo e o tema `casa`.
@@ -107,12 +143,22 @@ documento divergem, o documento traz a decisão mais recente.
 - Use tiles de meia largura para comandos e valores simples, e largura cheia para resumos e
   gráficos. Não defina alturas próprias.
 - Use nomes curtos em português no cartão, com a cópia em inglês gerada.
-- Escreva todo endereço novo de página (chave do painel e `path` da aba) em inglês, nos dois idiomas.
+- Os endereços são sempre em inglês, nos dois idiomas: chave do painel, `path` da aba e links. A
+  cópia em português termina em `-pt` (`/house-energy`, `/house-energy-pt`), com os mesmos caminhos.
 - Mostre uma seção de atenção só enquanto houver algo errado. Cor indica estado, nunca enfeite.
 - Ação física pede confirmação e diz o que vai acontecer.
+- Cartões próprios só desenham; só os do comedouro, do aspirador e do alarme e o botão do portão na
+  câmera da garagem enviam comandos, sempre os nativos do aparelho.
+- Toda câmera ao vivo usa `custom:camera-still-card`: última foto com menos de 30 minutos, com a
+  idade, e tela cheia num toque. A câmera 07 tem também o botão do portão dos carros, na página dela
+  e na tela cheia.
 - Prefira cartões nativos e não acrescente dependência de frontend sem necessidade.
 - Entregue tudo que for novo com histórico no painel, leitura pelo MCP, documentação e memória.
   Decida, para cada atuador novo, se o MCP pode comandá-lo; por padrão, ele pode.
+- O item só termina quando a Eva e o Claude Duet leem e explicam certo: atributos simples, motivo e hora,
+  como em “O que todo item novo precisa entregar” de `docs/EXPOSICAO_ENTIDADES_EVA.md`. Atualize guia,
+  memória e, se a capacidade for nova, os dois READMEs, em português e inglês.
+- Todo serviço, conexão ou bateria que o Sistema vigia tem um aviso no Início, só enquanto houver problema.
 
 ## Formatação numérica dos dashboards
 

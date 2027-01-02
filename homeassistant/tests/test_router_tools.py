@@ -51,6 +51,20 @@ class RouterStatusTest(unittest.TestCase):
         self.assertEqual((ports['state'], ports['wan'], ports['lan2']), (1, '1000 Mbps full', 'sem link'))
         self.assertEqual(STATUS.render('actions', data)['state'], 'sent')
 
+    def test_guest_view_never_turns_a_missing_reading_into_off(self):
+        data = snapshot(datetime.now(timezone.utc))
+        self.assertEqual(STATUS.render('guest', data)['state'], 'unavailable')
+        for on_2g, on_5g, state in ((False, False, 'off'), (True, True, 'on'), (False, True, 'on'), (False, None, 'unavailable')):
+            data['radios']['2g']['guest_enabled'], data['radios']['5g']['guest_enabled'] = on_2g, on_5g
+            self.assertEqual(STATUS.render('guest', data)['state'], state)
+        data['clients'] += [{'name': 'Visita', 'client_id': 'c000000000004', 'band': 'guest_5g', 'online': True, 'status': 'new'},
+                            {'name': 'Foi', 'client_id': 'c000000000005', 'band': None, 'online': False}]
+        guest = STATUS.render('guest', data)
+        self.assertEqual((guest['count'], guest['guests']), (1, [{'name': 'Visita', 'band': 'guest_5g', 'status': 'new'}]))
+        data['radios']['2g']['guest_enabled'] = True
+        data['observed_at'] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        self.assertEqual(STATUS.render('guest', data)['state'], 'unavailable')
+
     def test_old_or_missing_file_is_unavailable(self):
         old = snapshot(datetime.now(timezone.utc) - timedelta(hours=1))
         self.assertEqual(STATUS.render('internet', old)['state'], 'unavailable')
@@ -88,10 +102,24 @@ class RouterStatusTest(unittest.TestCase):
 class RouterRequestTest(unittest.TestCase):
     def test_valid_and_refused_arguments(self):
         self.assertEqual(REQUEST.parse(['x', 'nodered', 'set_channel', '5g', '149', '80'])[2], {'band': '5g', 'channel': 149, 'width': '80'})
-        for argv in (['x', 'mcp', 'reboot'], ['x', 'home_assistant', 'reboot', 'now'], ['x', 'home_assistant', 'set_channel', '2g', '6', '80'],
+        self.assertEqual(REQUEST.parse(['x', 'nodered', 'set_guest', 'off'])[2], {'enabled': False})
+        self.assertEqual(REQUEST.parse(['x', 'nodered', 'set_guest', 'on', '1800000000'])[2], {'enabled': True, 'until': 1800000000})
+        for argv in (['x', 'nodered', 'set_guest', 'on'], ['x', 'nodered', 'set_guest', 'on', '0'], ['x', 'nodered', 'set_guest', 'off', '1800000000'],
+                     ['x', 'nodered', 'set_guest', 'open'], ['x', 'nodered', 'set_guest'], ['x', 'mcp', 'reboot'], ['x', 'home_assistant', 'reboot', 'now'], ['x', 'home_assistant', 'set_channel', '2g', '6', '80'],
                      ['x', 'home_assistant', 'block_client', 'AA-BB-CC-DD-EE-FF'], ['x', 'home_assistant', 'factory_reset']):
             with self.assertRaises(ValueError):
                 REQUEST.parse(argv)
+
+    def test_every_origin_shares_one_order_even_when_the_clock_goes_back(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name) / 'requests'
+            folder.mkdir()
+            with mock.patch.object(REQUEST, 'REQUESTS', folder), mock.patch('builtins.print'):
+                for now, argv in ((300, ['x', 'home_assistant', 'set_guest', 'on', '1900000000']), (100, ['x', 'nodered', 'set_guest', 'off'])):
+                    with mock.patch.object(REQUEST.time, 'time_ns', return_value=now):
+                        self.assertEqual(REQUEST.main(argv), 0)
+            asked = [json.loads(path.read_text())['params']['enabled'] for path in sorted(folder.iterdir(), key=lambda path: path.stat().st_mtime_ns)]
+            self.assertEqual(asked, [True, False])
 
     def test_writes_one_request_file_atomically(self):
         with tempfile.TemporaryDirectory() as tmp:

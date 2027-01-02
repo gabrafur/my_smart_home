@@ -17,7 +17,7 @@
 
 - Collector: `homeassistant/tools/raspberry_pi_health.py`
 - Home Assistant package: `homeassistant/packages/raspberry_pi_system_health.yaml`
-- Dashboard: **Servidor** tab of `homeassistant/dashboards/sistema.yaml` (dashboard `painel-sistema`, administrators only); summary in the **Saúde** tab
+- Dashboard: **Servidor** tab of `homeassistant/dashboards/sistema.yaml` (dashboard `house-system`, administrators only); summary in the **Saúde** tab
 - Dashboard registration: `homeassistant/configuration.yaml`
 - Host mounts in the container: `docker-compose.yml`
 - Emergency cooling: tab `resfriamento_raspberry_pi` in `nodered/flows.json`
@@ -82,8 +82,8 @@ trash. Folders used by a process or service are left out. It is called by
 `scripts/storage-maintenance.sh`, which Node-RED already triggers; it is a
 program because Node-RED cannot see the host's disk.
 
-The report runs since 2027-01-02. With the next dashboards, the result reaches
-`sensor.raspberry_pi_unused_files`, without folder names, and the Disks tab adds what Docker holds unused (`custom:unused-files-card`,
+The result reaches `sensor.raspberry_pi_unused_files`, without folder names, and
+the Disks tab adds what Docker holds unused (`custom:unused-files-card`,
 “Unused, to review”). Nothing is deleted there: each removal is a separate
 request, checked first. Installation leftovers may serve to undo a change.
 
@@ -441,6 +441,7 @@ maintenance to mask growth without first identifying when and why it happened.
 
 ## Metrics monitored
 
+- System packages (2026-12-30): `sensor.raspberry_host_packages` counts the pending apt updates from the markers DietPi itself writes; the host collector does not run apt. Without a marker the dashboard says “None marked”, because DietPi leaves no proof that it counted. It also carries the DietPi version, a pending restart and the time of the reading
 - CPU temperature from `/sys`
 - CPU usage from `/proc/stat`
 - Load average 1m/5m/15m from `/proc/loadavg`

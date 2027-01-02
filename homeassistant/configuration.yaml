@@ -35,7 +35,9 @@ lovelace:
   resources:
     - url: /local/codex-chat-card-v2.js?v=ee329ecd7bca
       type: module
-    - url: /local/vehicle-range-card.js?v=3fec5740838d
+    - url: /local/vehicle-range-card.js?v=0972d04baa34
+      type: module
+    - url: /local/house-usage-cards.js?v=ec1a626614f9
       type: module
   dashboards:
     chat-assistants:
@@ -44,15 +46,16 @@ lovelace:
       icon: mdi:chat-processing
       show_in_sidebar: true
       filename: dashboards/chat.yaml
-    # Preserve the existing public route: changing this key changes the
-    # dashboard URL, so `/creta-viagens` would otherwise become a 404.
-    creta-viagens:
+    # The key is the address. Addresses and tab paths are always in English, in
+    # both languages; the Portuguese copy ends in -pt (docs/DASHBOARDS.md).
+    # Renaming a key leaves the old address as a 404.
+    house-car-pt:
       mode: yaml
       title: Carro
       icon: mdi:car
       show_in_sidebar: true
       filename: dashboards/vehicle_primary.yaml
-    painel-casa:
+    house-home-pt:
       mode: yaml
       title: Casa
       icon: mdi:home-variant-outline
@@ -62,14 +65,14 @@ lovelace:
     # whose profile is in English. require_admin keeps them out of the
     # Portuguese-speaking residents' sidebar; each admin hides the copy in the
     # language they do not use (docs/DASHBOARDS.md).
-    casa-en:
+    house-home:
       mode: yaml
       title: Home
       icon: mdi:home-variant-outline
       show_in_sidebar: true
       require_admin: true
       filename: dashboards/en/casa.yaml
-    creta-en:
+    house-car:
       mode: yaml
       title: Car
       icon: mdi:car
@@ -79,7 +82,7 @@ lovelace:
     # Maintenance: house status, Raspberry Pi health and Codex/RTX usage in a
     # single admin-only dashboard. Source: dashboards/sistema.yaml (Portuguese);
     # the registered file is its generated English copy.
-    painel-sistema:
+    house-system:
       mode: yaml
       title: System
       icon: mdi:server-network

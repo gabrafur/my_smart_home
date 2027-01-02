@@ -50,6 +50,8 @@ The `pedestrian_single` action of the same event goes to the
 [pedestrian gate](PORTAO_PEDESTRES_BOTAO.en.md) group and never drives this
 relay.
 
+A second Zigbee button for the garage is planned (2026-12-30), with the same behavior as the current one. After pairing, it joins the same decision, with the same dedupe and cooldown, through its own input.
+
 ## Visual policy, timing, and dedupe
 
 The group `0. Política visual — edite os valores` is the single source of the

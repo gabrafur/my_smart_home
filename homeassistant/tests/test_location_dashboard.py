@@ -35,8 +35,9 @@ class LocationDashboardTest(unittest.TestCase):
 
         self.assertEqual(dashboard.count("content: |-"), 2)
         self.assertNotIn("content: >-", dashboard)
-        self.assertIn("title: Current status and source", dashboard)
-        self.assertIn("item.state", dashboard)
+        self.assertIn("heading: Location in use", dashboard)
+        for role in ("resident_primary_location", "resident_secondary_location", "vehicle_primary_location_nodered"):
+            self.assertIn(f"            entity: device_tracker.{role}\n", dashboard)
         self.assertEqual(
             dashboard.count(
                 "selectattr('attributes.selected_location_source', 'defined')"
@@ -50,17 +51,15 @@ class LocationDashboardTest(unittest.TestCase):
             ),
             2,
         )
-        self.assertIn("title: Last update by source", dashboard)
         self.assertIn("location_sources", dashboard)
         self.assertIn("source.last_updated", dashboard)
         self.assertIn("source.location_observed_at", dashboard)
         self.assertIn("source.reporting_fresh", dashboard)
         self.assertIn("source.position_fresh", dashboard)
-        self.assertIn("Source reporting", dashboard)
-        self.assertIn("Source not reporting", dashboard)
-        self.assertIn("Position changed recently", dashboard)
-        self.assertIn("Position unchanged", dashboard)
-        self.assertIn("Source last reported", dashboard)
+        self.assertIn("Last report", dashboard)
+        self.assertIn("Not reporting", dashboard)
+        self.assertIn("Changed", dashboard)
+        self.assertIn("Unchanged for", dashboard)
         self.assertNotIn("report_age", dashboard)
         self.assertNotIn("gps_age", dashboard)
         self.assertNotIn("4500", dashboard)
@@ -98,7 +97,8 @@ class LocationDashboardTest(unittest.TestCase):
         dashboard = DASHBOARD.read_text(encoding="utf-8")
         zones = PRESENCE_ZONES.read_text(encoding="utf-8")
 
-        self.assertIn("item.state == 'near_home'", dashboard)
+        # The tile shows the machine state published by Node-RED as it is.
+        self.assertNotIn("item.state", dashboard)
         self.assertIn("item.attributes.home_radius_m", dashboard)
         self.assertIn("item.attributes.near_home_radius_m", dashboard)
         self.assertNotIn("distance(", dashboard)

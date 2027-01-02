@@ -84,8 +84,6 @@ class Template(unittest.TestCase):
         self.assertEqual((result, value, calls[-1][0]), ('model_refused', 'old', 'DELETE'))
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class SecurityViews(unittest.TestCase):
@@ -104,3 +102,66 @@ class SecurityViews(unittest.TestCase):
             source.buffer.read.return_value = b'[]'
             with self.assertRaisesRegex(ValueError, 'views_refused'):
                 h.security_views('apply', 'painel-seguranca', 'a'*64, 'b'*64)
+
+
+class CameraDashboards(unittest.TestCase):
+    GROUP = '0::/system.slice/raspberry-admin-approval-abcdef123456-%s.service'
+
+    def ask(self, mode, route, config, phase=None, expected=None, code=0):
+        raw = json.dumps(config).encode()
+        with patch.object(h.Path, 'read_text', return_value=self.GROUP % (phase or mode)), \
+                patch.object(h.sys, 'stdin') as source, patch.object(h, 'session', return_value='t') as session, \
+                patch.object(h.subprocess, 'run') as run:
+            source.buffer.read.return_value = raw
+            run.return_value.returncode = code
+            try:
+                return h.camera_dashboard(mode, route, expected or h.hashlib.sha256(raw).hexdigest()), run
+            except ValueError:
+                if code == 0:
+                    session.assert_not_called()
+                    run.assert_not_called()
+                raise
+
+    def test_only_fixed_routes_in_the_matching_plan_stage(self):
+        good = {'title': 'Cameras', 'views': []}
+        answer, run = self.ask('apply', 'house-cameras', good)
+        self.assertEqual(answer, 'verified')
+        sent = json.loads(run.call_args.kwargs['input'])
+        self.assertTrue(sent['meta']['require_admin'])
+        self.assertNotIn('"t"', ' '.join(run.call_args.args[0]))
+        for args in (dict(route='map'), dict(mode='delete'), dict(phase='check'), dict(expected='a' * 64),
+                     dict(config=[]), dict(config={'title': 'x', 'views': [], 'strategy': {}}), dict(code=1)):
+            with self.subTest(args), self.assertRaises(ValueError):
+                self.ask(**{**dict(mode='apply', route='house-cameras', config=good), **args})
+
+    def test_state_reads_sensors_and_only_five_other_ids(self):
+        allowed = lambda path: any(m == 'GET' and p.fullmatch(path) for m, p in h.ALLOWED)
+        for entity in ('sensor.x', 'climate.ar_condicionado_quarto_principal', 'input_boolean.claude_alertas_iphone', 'button.acionar_portao_de_pedestres',
+                       'switch.rele_acionador_portao', 'switch.rele_abertura_portao_pedestre'):
+            self.assertTrue(allowed('/api/states/' + entity), entity)
+        for entity in ('climate.ar_condicionado_escritorio', 'button.acionar_portao_da_garagem', 'person.resident_primary', 'button.acionar_portao_de_pedestres/x',
+                       'switch.rele_acionador_portao_2', 'switch.refletor_portao_carros'):
+            self.assertFalse(allowed('/api/states/' + entity), entity)
+        self.assertFalse(any(m != 'GET' and p.match('/api/states/') for m, p in h.ALLOWED))
+
+    def test_views_only_show(self):
+        for node in ({'type': 'picture-entity', 'entity': 'camera.cftv_01', 'tap_action': {'action': 'more-info'}},
+                     {'entity': 'input_boolean.cftv_play', 'tap_action': {'action': 'toggle'}}):
+            self.assertTrue(h.only_shows([node]), node)
+        for node in ({'tap_action': {'action': 'perform-action', 'perform_action': 'switch.turn_on'}},
+                     {'tap_action': {'action': 'call-service'}}, {'service': 'button.press'},
+                     {'entity': 'switch.relay'}, {'entities': ['light.room']}, {'entity': 'input_boolean.other'},
+                     {'entity': 'camera.cftv_01', 'tap_action': {'action': 'toggle'}}, {'tap_action': {'action': 'toggle'}}):
+            self.assertFalse(h.only_shows({'views': [{'cards': [node]}]}), node)
+
+    def test_the_garage_button_only_with_its_question(self):
+        gate = {**h.CAMERA_GATE, 'name': 'Car gate', 'text': 'Operate the car gate?'}
+        card = {'type': 'custom:camera-still-card', 'entity': 'camera.cftv_01', 'gate': gate}
+        self.assertTrue(h.only_shows(card))
+        for bad in ({**card, 'type': 'tile'}, {**card, 'gate': {**gate, 'text': ''}}, {**card, 'gate': {**gate, 'button': 'switch.relay'}},
+                    {**card, 'gate': {**gate, 'extra': 1}}, {**card, 'gate': None}, {'entity': gate['button']}):
+            self.assertFalse(h.only_shows(bad), bad)
+
+
+if __name__ == '__main__':
+    unittest.main()

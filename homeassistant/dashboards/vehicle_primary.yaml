@@ -1,13 +1,11 @@
 title: Carro
 views:
   - title: Visão geral
-    path: vehicle_primary
+    path: overview
     icon: mdi:car
     type: sections
     max_columns: 3
     dense_section_placement: true
-    # row_span (17/12/2026): no computador, Quilometragem e Ações e alertas empilham na
-    # coluna do meio, entre Estado e Estacionamento, sem buraco. No celular a ordem não muda.
     sections:
       - type: grid
         row_span: 2
@@ -142,11 +140,18 @@ views:
               {% endfor %}
 
               {% if trips | length > 2 %}
-              *Mais viagens em Detalhes.*
+              *Todas as viagens, com mapa, em Detalhes.*
               {% endif %}
               {% else %}
               **Nenhuma viagem recente.**
               {% endif %}
+          # Espaço reservado: carro-agenda
+          - type: custom:reserved-place-card
+            title: Agenda do carro
+            text: Climatização com agenda, recarga e aviso de chuva
+            label: A construir
+            grid_options:
+              columns: full
 
       - type: grid
         cards:
@@ -393,41 +398,140 @@ views:
               - entity: binary_sensor.vehicle_primary_tire_pressure_all
                 name: Alerta de pneus
 
+  # As análises têm página própria; a Visão geral fica como o dono aprovou (30/12/2026).
+  - title: Combustível
+    path: fuel
+    icon: mdi:gas-station
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    sections:
+      # A abertura e as comparações seguem o desenho de Energia (dono, 30/12/2026). O Node-RED
+      # calcula tudo em quilometragem_carro; os cartões só desenham.
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Combustível agora
+            icon: mdi:gas-station
+          - type: custom:fuel-overview-card
+            title: Tanque agora
+            entity: sensor.vehicle_primary_fuel_level_checked
+            range: sensor.vehicle_primary_driving_range_checked
+            tank: sensor.vehicle_primary_mileage_tank_curve
+            efficiency: sensor.vehicle_primary_mileage_efficiency_curve
+            mileage: sensor.vehicle_primary_mileage_curve
+            grid_options:
+              columns: full
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Este mês, o anterior e a média de 6
+            icon: mdi:chart-bell-curve-cumulative
+          - type: custom:month-comparison-card
+            title: Mês a mês
+            name: Quilômetros rodados
+            entity: sensor.vehicle_primary_mileage_curve
+            color: blue
+            grid_options:
+              columns: 18
+          - type: custom:month-comparison-card
+            title: Mês a mês
+            name: Quilômetros por litro
+            entity: sensor.vehicle_primary_mileage_efficiency_curve
+            color: pink
+            grid_options:
+              columns: 18
+          - type: custom:month-comparison-card
+            title: Mês a mês
+            name: Autonomia
+            entity: sensor.vehicle_primary_mileage_range_curve
+            color: teal
+            grid_options:
+              columns: 18
+          - type: custom:month-comparison-card
+            title: Mês a mês
+            name: Tanque
+            entity: sensor.vehicle_primary_mileage_tank_curve
+            color: amber
+            grid_options:
+              columns: 18
+
   - title: Detalhes
-    path: detalhes
+    path: details
     icon: mdi:car-info
     type: sections
     max_columns: 3
     dense_section_placement: true
     sections:
+      # Todas as viagens guardadas, com escolha do dia (dono, 31/12/2026). O Node-RED (viagens_carro)
+      # liga cada viagem à origem e ao destino; o cartão só desenha.
       - type: grid
+        column_span: 3
         cards:
           - type: heading
-            heading: Viagens e modelo Bluelink
+            heading: Viagens
             icon: mdi:map-marker-path
-          - type: custom:vehicle-details-card
-            title: Viagens e modelo Bluelink
-            entity: sensor.garagem_vehicle_primary_recent_trip_info
-            view: trips
+          - type: custom:vehicle-trips-card
+            title: Viagens
+            entity: sensor.vehicle_primary_trips_m
+            grid_options:
+              columns: full
+      # Escala fixa de 0 a 100% (dono, 27/12/2026): uma variação pequena não parece uma queda.
       - type: grid
+        column_span: 2
         cards:
           - type: heading
             heading: Histórico
             icon: mdi:chart-timeline-variant
-          - type: history-graph
-            title: Motor e combustível · 48 horas
-            hours_to_show: 48
+          - type: custom:daily-distance-card
+            title: Quilômetros por dia
+            entity: sensor.vehicle_primary_mileage_curve
+            grid_options:
+              columns: full
+          - type: statistics-graph
+            title: Combustível por hora · 10 dias
+            chart_type: line
+            period: hour
+            days_to_show: 10
+            stat_types:
+              - mean
+            hide_legend: true
+            min_y_axis: 0
+            max_y_axis: 100
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.vehicle_primary_fuel_level_checked
+                name: Combustível
+                color: "#c98500"
+          - type: statistics-graph
+            title: Bateria 12 V por dia · 60 dias
+            chart_type: line
+            period: day
+            days_to_show: 60
+            stat_types:
+              - mean
+            hide_legend: true
+            min_y_axis: 0
+            max_y_axis: 100
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.vehicle_primary_car_battery_level
+                name: Bateria 12 V
+                color: "#7a6bd8"
+          - type: custom:day-times-card
+            title: Motor ligado · 7 dias
+            color: orange
+            label: Vezes
+            days: 7
+            grid_options:
+              columns: full
             entities:
               - entity: binary_sensor.vehicle_primary_engine
                 name: Motor
-              - entity: sensor.vehicle_primary_fuel_level_checked
-                name: Combustível
-          - type: history-graph
-            title: Modelo Bluelink · 7 dias
-            hours_to_show: 168
-            entities:
-              - entity: sensor.garagem_vehicle_primary_estimated_fuel_efficiency
-                name: km/L estimados
 
       - type: grid
         cards:
@@ -438,6 +542,10 @@ views:
             title: Diagnóstico
             entity: sensor.vehicle_primary_refresh_coordinator
             view: diagnostics
+          - type: custom:vehicle-details-card
+            title: Diagnóstico
+            entity: sensor.garagem_vehicle_primary_recent_trip_info
+            view: model
           - type: entities
             show_header_toggle: false
             entities:

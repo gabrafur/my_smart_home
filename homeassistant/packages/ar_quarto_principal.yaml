@@ -1,0 +1,35 @@
+# Ar do quarto principal como termostato nativo, no mesmo desenho do ar do escritório.
+#
+# O aparelho só recebe infravermelho e não informa estado. Este termostato publica a
+# intenção no tópico que o fluxo do Node-RED já aceita ("17" a "30", "off", "light") e
+# lê o mesmo tópico para mostrar o ÚLTIMO COMANDO pedido pela casa. Não prova que o ar
+# obedeceu e não vê o controle remoto. Codificação, duplicatas, emissor offline e
+# simulação continuam no Node-RED; aqui não há regra. Uma temperatura também liga o ar.
+mqtt:
+  climate:
+    - name: Ar-condicionado Quarto Principal
+      unique_id: ar_condicionado_quarto_principal
+      default_entity_id: climate.ar_condicionado_quarto_principal
+      icon: mdi:air-conditioner
+      modes: ["off", "cool"]
+      temperature_unit: C
+      min_temp: 17
+      max_temp: 30
+      temp_step: 1
+      precision: 1.0
+      retain: false
+      mode_command_topic: home/bedroom/ac/intent
+      # "Frio" reenvia a última temperatura; sem nenhuma desde o início do HA, usa 22 °C.
+      mode_command_template: >-
+        {{ 'off' if value == 'off' else
+           state_attr('climate.ar_condicionado_quarto_principal', 'temperature') | int(22) }}
+      mode_state_topic: home/bedroom/ac/intent
+      # "light" só alterna o painel do aparelho e mantém o modo conhecido.
+      mode_state_template: >-
+        {% set atual = states('climate.ar_condicionado_quarto_principal') %}
+        {{ 'off' if value == 'off' else 'cool' if value | string | is_number else
+           (atual if atual in ['off', 'cool'] else 'None') }}
+      temperature_command_topic: home/bedroom/ac/intent
+      temperature_command_template: "{{ value | int }}"
+      temperature_state_topic: home/bedroom/ac/intent
+      temperature_state_template: "{{ value if value | string | is_number else '' }}"

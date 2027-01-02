@@ -2,7 +2,7 @@
 
 The Root-side router broker writes /config/.router-status/snapshot.json every 5 minutes (and after each
 action). This reader never talks to the router: it only reshapes one view for one sensor.
-Usage: router_status.py internet|wifi_2g|wifi_5g|clients|ports|actions
+Usage: router_status.py internet|wifi_2g|wifi_5g|clients|guest|ports|actions
 """
 import datetime
 import json
@@ -63,6 +63,18 @@ def render(view, data):
                              for c in rows],
                     known=[{'name': c.get('name'), 'client_id': c.get('client_id'), 'online': c.get('online'), 'blocked': c.get('blocked')}
                            for c in sorted(clients, key=lambda c: (c.get('name') or '').casefold())][:80])
+    if view == 'guest':
+        bands = {band: (data.get('radios') or {}).get(band, {}).get('guest_enabled') for band in ('2g', '5g')}
+        state = 'unavailable'
+        if fresh and any(value is True for value in bands.values()):
+            state = 'on'
+        elif fresh and all(value is False for value in bands.values()):
+            state = 'off'
+        base['available'] = state != 'unavailable'
+        guests = [c for c in data.get('clients') or [] if c.get('online') and c.get('band') in ('guest_2g', 'guest_5g')]
+        return dict(base, state=state, band_2g=bands['2g'], band_5g=bands['5g'], until=data.get('guest_until'), count=len(guests),
+                    guests=[{'name': c.get('name'), 'band': c['band'], 'status': c.get('status')}
+                            for c in sorted(guests, key=lambda c: (c.get('name') or '~').casefold())][:40])
     if view == 'ports':
         rows = data.get('ports') or []
         ports = {}

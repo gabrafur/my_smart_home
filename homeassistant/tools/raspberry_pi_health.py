@@ -616,6 +616,35 @@ def power_supply_metrics() -> dict:
     }
 
 
+UNUSED_GROUPS = ("work_folders", "install_leftovers", "download_cache", "trash")
+UNUSED_MAX_AGE_SECONDS = 2 * 86400
+
+
+def unused_files(value, now: float) -> dict:
+    """Sizes of what no system uses, by fixed group. A missing or old report shows nothing."""
+    empty = {"status": "unknown"}
+    if not isinstance(value, dict) or type(value.get("complete")) is not bool:
+        return empty
+    try:
+        observed = datetime.fromisoformat(value["observed_at"])
+        age = now - observed.timestamp()
+        groups = {
+            name: {key: value["groups"][name][key] for key in ("count", "bytes")} for name in UNUSED_GROUPS
+        }
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return empty
+    if observed.tzinfo is None or not 0 <= age <= UNUSED_MAX_AGE_SECONDS or any(
+        type(number) is not int or not 0 <= number < 2**63 for group in groups.values() for number in group.values()
+    ):
+        return empty
+    return {
+        "status": "complete" if value["complete"] else "partial",
+        "observed_at": observed.isoformat(),
+        "total_bytes": sum(group["bytes"] for group in groups.values()),
+        "groups": groups,
+    }
+
+
 def external_temporary_review(value, now: float) -> dict:
     """Expose the host's review decision and a bounded set of diagnostic facts."""
     missing = {"status": "unknown", "reason": "snapshot_missing"}
@@ -707,6 +736,7 @@ def storage_maintenance_metrics(now: float | None = None) -> dict:
             "storage_maintenance_deleted_open_scan_complete": None,
             "storage_maintenance_last_reclaimed_by_category": None,
             "external_temporary_review": external_temporary_review(None, 0),
+            "unused_files": unused_files(None, 0),
         }
     )
     try:
@@ -718,6 +748,7 @@ def storage_maintenance_metrics(now: float | None = None) -> dict:
     metrics["external_temporary_review"] = external_temporary_review(
         payload.get("external_temporary_review"), time.time() if now is None else now
     )
+    metrics["unused_files"] = unused_files(payload.get("unused_files"), time.time() if now is None else now)
     for key in keys:
         value = payload.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
@@ -1036,6 +1067,32 @@ def projects_mcp_metrics(now: float) -> dict:
     units = {key: part[key] for key in PROJECTS_MCP_ROUTES}
     return dict(units, status=status, reason=reason, collected_at=at.astimezone(timezone.utc).isoformat(timespec="seconds"),
                 coverage="systemd_units_only")
+
+
+def host_packages_metrics(now: float) -> dict:
+    """System packages waiting for an update, as DietPi counted them; a count without a recent check is not shown."""
+    data, reason = host_status(now, max_age=150)
+    empty = dict.fromkeys(("pending", "checked_at", "dietpi", "dietpi_available", "reboot_required", "collected_at"))
+    part = data.get("host_packages") if data else None
+    if not isinstance(part, dict):
+        return {**empty, "status": "partial", "reason": reason if data is None else "host_section_absent"}
+    result = {**empty, "status": "ok" if part.get("status") == "ok" else "partial",
+              "collected_at": datetime.fromtimestamp(data["collected_at"], timezone.utc).isoformat(timespec="seconds")}
+    detail = part.get("reason")
+    result["reason"] = detail if isinstance(detail, str) and re.fullmatch(r"[A-Za-z_]{1,50}", detail) else None
+    if type(part.get("pending")) is int and 0 <= part["pending"] <= 10_000 and result["status"] == "ok":
+        result["pending"] = part["pending"]
+    for key in ("dietpi", "dietpi_available"):
+        if isinstance(part.get(key), str) and re.fullmatch(r"\d{1,3}(\.\d{1,3}){1,2}", part[key]):
+            result[key] = part[key]
+    if type(part.get("reboot_required")) is bool:
+        result["reboot_required"] = part["reboot_required"]
+    try:
+        checked = datetime.fromisoformat(part.get("checked_at"))
+        result["checked_at"] = checked.isoformat() if checked.tzinfo and checked.timestamp() <= now else None
+    except (TypeError, ValueError):
+        pass
+    return result
 
 
 BOARD_FAN_NUMERIC_FIELDS = {
@@ -1470,6 +1527,7 @@ def main() -> int:
     metrics.update(ssd_smart_metrics(now))
     metrics.update(board_fan_metrics())
     metrics["projects_mcp"] = projects_mcp_metrics(now)
+    metrics["host_packages"] = host_packages_metrics(now)
     metrics.update(system_disk_io_metrics(previous, now, metrics.get("system_disk_device")))
     metrics.update(uptime_metrics())
     metrics.update(throttling_event_metrics(

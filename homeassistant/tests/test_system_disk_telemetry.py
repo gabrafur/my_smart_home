@@ -469,10 +469,10 @@ class SistemaDashboardContract(unittest.TestCase):
                     self.assertNotIn("severity", card)
 
     def test_canonical_reasons_are_shown(self):
-        text = (Path(__file__).parents[1] / "dashboards" / "sistema.yaml").read_text(encoding="utf-8")
+        text = (Path(__file__).parents[1] / "custom_templates" / "diagnostics.jinja").read_text(encoding="utf-8")
         for attribute in ("classification_reason", "missing_sources", "throttling_status", "numerator_source",
                           "snapshot_status", "history_reason"):
-            self.assertIn("attribute: " + attribute, text)
+            self.assertIn(f"'{attribute}')", text)
 
 
 if __name__ == "__main__":

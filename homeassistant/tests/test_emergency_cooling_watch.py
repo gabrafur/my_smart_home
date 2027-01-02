@@ -28,8 +28,8 @@ def entity_block(unique_id: str) -> str:
 
 
 def section() -> str:
-    server = DASHBOARD.split("    path: servidor\n", 1)[1].split("    path: rede-backups\n", 1)[0]
-    return server.split("            heading: Ar de emergência\n", 1)[1].split("      - type: grid", 1)[0]
+    server = DASHBOARD.split("    path: server\n", 1)[1].split("    path: network-backups\n", 1)[0]
+    return server.split("            heading: Ar de emergência\n", 1)[1].split("      # ", 1)[0].split("      - type: grid", 1)[0]
 
 
 class EmergencyCoolingWatchTest(unittest.TestCase):
@@ -64,9 +64,9 @@ class EmergencyCoolingWatchTest(unittest.TestCase):
                 self.assertNotIn("last_changed", block)
 
     def test_server_tab_shows_the_plan_next_to_the_fan(self) -> None:
-        server = DASHBOARD.split("    path: servidor\n", 1)[1]
+        server = DASHBOARD.split("    path: server\n", 1)[1]
         self.assertLess(server.index("heading: Energia e refrigeração"), server.index("heading: Ar de emergência"))
-        self.assertLess(server.index("heading: Ar de emergência"), server.index("heading: Disco do sistema"))
+        self.assertLess(server.index("heading: Ar de emergência"), server.index("heading: Rotinas"))
         block = section()
         for state, (label, color) in STATUSES.items():
             with self.subTest(state=state):

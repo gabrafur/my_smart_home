@@ -67,6 +67,10 @@ events in HA can imitate the button: the origin is not a credential.
 When the relay is offline, the button itself shows as unavailable. The relay
 state is the command, not the lock: the gate contact cannot confirm that the lock released.
 
+## Planned physical buttons
+
+The owner will install two Zigbee buttons for this gate (2026-12-30). Each must work like today's garage button: a single press gives one pulse, without confirmation. There is no code for this yet: the flow only accepts the dashboard request and refuses MQTT button input. After pairing, create a separate input for each button, with the topic in a private binding, and lead both to the same decision, with the 5 s lockout shared with the dashboard. The garage button must never operate this gate, nor the other way round. This is a high-risk access change: it requires the reviewers and the owner's decision.
+
 ## Permissions
 
 - Anyone with access to the Casa dashboard can use the button, as with the

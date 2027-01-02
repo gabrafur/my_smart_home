@@ -77,10 +77,11 @@ class RtxDashboardLayoutTest(unittest.TestCase):
         view = rtx_view()
         self.assertIn("    max_columns: 3", view)
         headings = re.findall(r"^            heading: (.+)$", view, re.MULTILINE)
-        self.assertEqual(headings, ["Agora", "Evolução do contexto", "Resultado de hoje · UTC", "Execuções recentes", "Total acumulado", "Amostras da GPU", "Entenda os dados"])
+        self.assertEqual(headings, ["Agora", "Evolução do contexto", "Resultado de hoje · UTC", "Execuções recentes", "Total acumulado", "Amostras da GPU"])
         # 11/12/2026: the running total, GPU samples and the explanations are separate sections so the
         # desktop packs them under "Agora"; the order (and so the phone layout) is unchanged.
-        self.assertEqual(len(re.findall(r"^      - type: grid$", view, re.MULTILINE)), 5)
+        # 27/12/2026: the explanations moved to the "Como ler estes números" page to cut text here.
+        self.assertEqual(len(re.findall(r"^      - type: grid$", view, re.MULTILINE)), 4)
         self.assertIn("      - type: grid\n        row_span: 3\n        cards:\n          - type: heading\n            heading: Resultado de hoje · UTC\n", view)
         self.assertIn("      - type: grid\n        row_span: 3\n        cards:\n          - type: heading\n            heading: Total acumulado\n", view)
         self.assertIn("title: Waterfall — hoje · UTC", view)
@@ -90,8 +91,10 @@ class RtxDashboardLayoutTest(unittest.TestCase):
             fields = re.findall(rf"entity: sensor\.rtx_waterfall_{period}_(\w+)", view)
             self.assertEqual(fields, expected)
         self.assertNotIn("title: Caminho dos resultados", view)
-        self.assertIn("não uma medição da cobrança OpenAI", view)
-        self.assertIn("CPU", view)
+        help_page = DASHBOARD.read_text(encoding="utf-8").split("    path: help\n", 1)[1].split("\n  - title: ", 1)[0]
+        self.assertIn("não uma medição da cobrança OpenAI", help_page)
+        self.assertIn("CPU", help_page)
+        self.assertIn("navigation_path: /house-system/help", view)
 
     def test_dashboard_only_consumes_canonical_metrics(self):
         view = rtx_view()
@@ -109,7 +112,7 @@ class RtxDashboardLayoutTest(unittest.TestCase):
         view = rtx_view()
         self.assertIn("from 'formatting.jinja' import format_number_ptbr", view)
         self.assertIn("else '—'", view)
-        self.assertIn("ausência de dados ou de base para a taxa", view)
+        self.assertIn("ausência de dados ou de base para a taxa", DASHBOARD.read_text(encoding="utf-8"))
         package = CODEX_PACKAGE.read_text()
         self.assertIn("      - sensor.rtx_painel\n", package)
         publisher = (CODEX_PACKAGE.parents[2] / "nodered/tools/functions/rtx-metrics-publish.js").read_text()

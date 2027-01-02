@@ -3,7 +3,7 @@
 title: Car
 views:
   - title: Overview
-    path: vehicle_primary
+    path: overview
     icon: mdi:car
     type: sections
     max_columns: 3
@@ -78,7 +78,13 @@ views:
             content: |-
               {% from 'formatting.jinja' import format_number_ptbr %} {% set trips = state_attr('sensor.garagem_vehicle_primary_recent_trip_info', 'trips') or [] %} {% if trips %} **{{ format_number_ptbr(trips | length) }} recent trip(s)**
               {% for trip in trips[:2] %} **{{ trip.date[6:8] }}/{{ trip.date[4:6] }} {{ trip.start_time[:2] }}:{{ trip.start_time[2:4] }}** · {{ format_number_ptbr(trip.distance, 1) }} km · {{ format_number_ptbr(trip.duration_min) }} min {% endfor %}
-              {% if trips | length > 2 %} *More trips in Details.* {% endif %} {% else %} **No recent trips.** {% endif %}
+              {% if trips | length > 2 %} *Every trip, with a map, in Details.* {% endif %} {% else %} **No recent trips.** {% endif %}
+          - type: custom:reserved-place-card
+            title: Car schedule
+            text: Scheduled climate, charging and rain warning
+            label: To be constructed
+            grid_options:
+              columns: full
       - type: grid
         cards:
           - type: heading
@@ -266,41 +272,133 @@ views:
                 name: Trunk
               - entity: binary_sensor.vehicle_primary_tire_pressure_all
                 name: Tire warning
+  - title: Fuel
+    path: fuel
+    icon: mdi:gas-station
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Fuel now
+            icon: mdi:gas-station
+          - type: custom:fuel-overview-card
+            title: Tank now
+            entity: sensor.vehicle_primary_fuel_level_checked
+            range: sensor.vehicle_primary_driving_range_checked
+            tank: sensor.vehicle_primary_mileage_tank_curve
+            efficiency: sensor.vehicle_primary_mileage_efficiency_curve
+            mileage: sensor.vehicle_primary_mileage_curve
+            grid_options:
+              columns: full
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: This month, the last one and the 6-month average
+            icon: mdi:chart-bell-curve-cumulative
+          - type: custom:month-comparison-card
+            title: Month by month
+            name: Kilometres driven
+            entity: sensor.vehicle_primary_mileage_curve
+            color: blue
+            grid_options:
+              columns: 18
+          - type: custom:month-comparison-card
+            title: Month by month
+            name: Kilometres per litre
+            entity: sensor.vehicle_primary_mileage_efficiency_curve
+            color: pink
+            grid_options:
+              columns: 18
+          - type: custom:month-comparison-card
+            title: Month by month
+            name: Range
+            entity: sensor.vehicle_primary_mileage_range_curve
+            color: teal
+            grid_options:
+              columns: 18
+          - type: custom:month-comparison-card
+            title: Month by month
+            name: Tank
+            entity: sensor.vehicle_primary_mileage_tank_curve
+            color: amber
+            grid_options:
+              columns: 18
   - title: Details
-    path: detalhes
+    path: details
     icon: mdi:car-info
     type: sections
     max_columns: 3
     dense_section_placement: true
     sections:
       - type: grid
+        column_span: 3
         cards:
           - type: heading
-            heading: Trips and Bluelink model
+            heading: Trips
             icon: mdi:map-marker-path
-          - type: custom:vehicle-details-card
-            title: Trips and Bluelink model
-            entity: sensor.garagem_vehicle_primary_recent_trip_info
-            view: trips
+          - type: custom:vehicle-trips-card
+            title: Trips
+            entity: sensor.vehicle_primary_trips_m
+            grid_options:
+              columns: full
       - type: grid
+        column_span: 2
         cards:
           - type: heading
             heading: History
             icon: mdi:chart-timeline-variant
-          - type: history-graph
-            title: Engine and fuel · 48 hours
-            hours_to_show: 48
+          - type: custom:daily-distance-card
+            title: Kilometres per day
+            entity: sensor.vehicle_primary_mileage_curve
+            grid_options:
+              columns: full
+          - type: statistics-graph
+            title: Fuel by hour · 10 days
+            chart_type: line
+            period: hour
+            days_to_show: 10
+            stat_types:
+              - mean
+            hide_legend: true
+            min_y_axis: 0
+            max_y_axis: 100
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.vehicle_primary_fuel_level_checked
+                name: Fuel
+                color: "#c98500"
+          - type: statistics-graph
+            title: 12 V battery by day · 60 days
+            chart_type: line
+            period: day
+            days_to_show: 60
+            stat_types:
+              - mean
+            hide_legend: true
+            min_y_axis: 0
+            max_y_axis: 100
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.vehicle_primary_car_battery_level
+                name: 12 V battery
+                color: "#7a6bd8"
+          - type: custom:day-times-card
+            title: Engine on · 7 days
+            color: orange
+            label: Times
+            days: 7
+            grid_options:
+              columns: full
             entities:
               - entity: binary_sensor.vehicle_primary_engine
                 name: Engine
-              - entity: sensor.vehicle_primary_fuel_level_checked
-                name: Fuel
-          - type: history-graph
-            title: Bluelink model · 7 days
-            hours_to_show: 168
-            entities:
-              - entity: sensor.garagem_vehicle_primary_estimated_fuel_efficiency
-                name: Estimated km/L
       - type: grid
         cards:
           - type: heading
@@ -310,6 +408,10 @@ views:
             title: Diagnostics
             entity: sensor.vehicle_primary_refresh_coordinator
             view: diagnostics
+          - type: custom:vehicle-details-card
+            title: Diagnostics
+            entity: sensor.garagem_vehicle_primary_recent_trip_info
+            view: model
           - type: entities
             show_header_toggle: false
             entities:

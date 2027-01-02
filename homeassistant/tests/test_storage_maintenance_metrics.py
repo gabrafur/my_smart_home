@@ -40,6 +40,19 @@ class StorageMaintenanceMetricsTests(unittest.TestCase):
         )
         self.assertEqual(HEALTH.external_temporary_review(value, now - 1)["status"], "unknown")
 
+    def test_unused_files_keep_fixed_groups_and_refuse_old_or_odd_reports(self):
+        group = {"count": 2, "bytes": 1024}
+        value = {"observed_at": "2026-12-30T12:00:00+00:00", "complete": True, "path": "/private",
+                 "groups": {name: dict(group) for name in HEALTH.UNUSED_GROUPS}}
+        now = HEALTH.datetime.fromisoformat(value["observed_at"]).timestamp() + 60
+        result = HEALTH.unused_files(value, now)
+        self.assertEqual((result["status"], result["total_bytes"]), ("complete", 4096))
+        self.assertNotIn("/private", str(result))
+        self.assertEqual(HEALTH.unused_files({**value, "complete": False}, now)["status"], "partial")
+        for bad, at in ((None, now), (value, now + 3 * 86400), (value, now - 120), ({**value, "groups": {}}, now),
+                        ({**value, "groups": {**value["groups"], "trash": {"count": True, "bytes": 1}}}, now)):
+            self.assertEqual(HEALTH.unused_files(bad, at), {"status": "unknown"})
+
     def test_reads_only_expected_non_sensitive_schema_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             status = Path(directory) / "status.json"

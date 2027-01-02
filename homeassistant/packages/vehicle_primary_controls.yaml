@@ -1,3 +1,10 @@
+# As viagens por mês já ficam no arquivo do Node-RED (viagens_carro). Gravá-las também aqui
+# repetiria a lista inteira de lugares a cada viagem.
+recorder:
+  exclude:
+    entity_globs:
+      - sensor.vehicle_primary_trips_m*
+
 input_button:
   vehicle_primary_force_refresh_now:
     name: Forçar atualização do vehicle_primary agora

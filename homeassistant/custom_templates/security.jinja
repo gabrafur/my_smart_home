@@ -1,6 +1,6 @@
 {# Presentation only. A stale MQTT projection can keep attributes after expiration. #}
 {% macro security(view, lang, role='') -%}
-{% from 'formatting.jinja' import format_number_ptbr %}
+{% from 'formatting.jinja' import age, format_number_ptbr %}
 {% set en = lang == 'en' %}
 {% set id = 'sensor.security_overview' %}
 {% set active = has_value(id) %}
@@ -14,8 +14,8 @@
     'offline':'Offline','online':'Online',
     'prolonged':'Not closed for too long' if en else 'Tempo sem fechar excedido',
     'battery':'Low battery' if en else 'Bateria baixa',
-    'nvr':'NVR offline', 'channels':'Channel incident' if en else 'Falha de canal',
-    'probe':'Missing probe' if en else 'Sem sonda'
+    'nvr':'Recorder not answering' if en else 'Gravador sem resposta', 'channels':'Camera not answering' if en else 'Câmera sem resposta',
+    'probe':'Recorder not measured' if en else 'Gravador sem medição'
 } %}
 {% set unknown = 'Unconfirmed' if en else 'Sem confirmação' %}
 {% set rec = (state_attr(id,'recorder') or {}) if active else {} %}
@@ -42,31 +42,61 @@
 {% endfor %}
 {% if role %}
 {{ 'Radio' if en else 'Rádio' }} · **{{ labels.get(r.get('radio'),unknown) }}**{{ '  ' }}
-{{ 'Change' if en else 'Mudança' }} · {{ relative_time(as_datetime(r.changed)) if r.get('changed') else '—' }}{{ '  ' }}
-{{ 'HA report' if en else 'Informe no HA' }} · {{ relative_time(as_datetime(r.reported)) if r.get('reported') else '—' }}{{ '  ' }}
+{{ 'Change' if en else 'Mudança' }} · {{ age(r.get('changed'), lang) }}{{ '  ' }}
+{%- if r.get('reported') != r.get('changed') %}
+{{ 'HA report' if en else 'Informe no HA' }} · {{ age(r.get('reported'), lang) }}{{ '  ' }}
+{%- endif %}
 {{ labels.get(r.get('quality'),unknown) }}
 {% endif %}
 {% endfor %}
 {% endif %}
 {% if view in ['home','video','recorder','notice'] %}
 {% if view != 'notice' %}
-**NVR** · Ping {{ labels.get(rec.get('ping'),unknown) }}{{ '  ' }}
+**{{ 'Recorder' if en else 'Gravador' }}** · {{ {'online':'answers on the network' if en else 'responde na rede','offline':'does not answer' if en else 'não responde'}.get(rec.get('ping'),unknown) }}{{ '  ' }}
 {% endif %}
 {% for issue in rec.get('alerts',[]) %}
 **⚠ {{ labels.get(issue,issue) }} {{ rec.get('affected',[])|join(', ') if issue == 'channels' else '' }}**{{ '  ' }}
 {% endfor %}
 {% if rec.get('channels') %}
 {% if rec.channels.values()|reject('eq','unknown')|list|length == 0 %}
-{{ 'No individual camera ping data' if en else 'Sem dados de ping por câmera' }}{{ '  ' }}
+{{ 'Cameras not measured on the network yet' if en else 'Câmeras ainda sem medição de rede' }}{{ '  ' }}
 {% else %}
-{{ 'Camera probes' if en else 'Sondas das câmeras' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','online')|list|length) }}/{{ format_number_ptbr(rec.channels|length) }} {{ 'responding' if en else 'respondendo' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','unknown')|list|length) }} {{ 'unverified' if en else 'sem dados' }}{{ '  ' }}
+{{ 'Cameras' if en else 'Câmeras' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','online')|list|length) }}/{{ format_number_ptbr(rec.channels|length) }} {{ 'responding' if en else 'respondendo' }} · {{ format_number_ptbr(rec.channels.values()|select('eq','unknown')|list|length) }} {{ 'unverified' if en else 'sem dados' }}{{ '  ' }}
 {% endif %}
 {% endif %}
-{% if view != 'notice' %}{{ 'Video and recording unverified' if en else 'Vídeo e gravação sem verificação' }}{% endif %}
-{% if view == 'recorder' %}
-{% for channel, status in rec.get('channels',{}).items() %}
-{{ channel }} · {{ labels.get(status,unknown) }}{{ '  ' }}
+{% if view != 'notice' %}{{ 'This does not confirm that it is recording' if en else 'Isto não confirma que está gravando' }}{% endif %}
+{# Only the cameras that did not answer; with no data at all, the line above says it once. #}
+{% if view == 'recorder' and rec.get('channels',{}).values()|reject('eq','unknown')|list|length > 0 %}
+{% for channel, status in rec.channels.items() if status != 'online' %}
+{{ 'Camera' if en else 'Câmera' }} {{ channel }} · {{ labels.get(status,unknown) }}{{ '  ' }}
 {% endfor %}
 {% endif %}
 {% endif %}
+{%- endmacro %}
+
+{# Plain words for the arrival light's last decision. An unknown code never reaches the screen. #}
+{% macro light_decision(lang) -%}
+{% from 'formatting.jinja' import age -%}
+{%- set en = lang == 'en' -%}
+{%- set id = 'sensor.security_light_last_decision' -%}
+{%- set reasons = {
+    'turned_on':'Floodlight turned on' if en else 'Refletor aceso',
+    'turn_on_attempted_while_unavailable':'Command sent with the floodlight offline' if en else 'Comando enviado com o refletor fora do ar',
+    'blocked_home':'Not turned on: already home' if en else 'Não acendeu: a pessoa já estava em casa',
+    'blocked_direction':'Not turned on: return not confirmed' if en else 'Não acendeu: volta para casa sem confirmação',
+    'blocked_location_stale':'Not turned on: old location' if en else 'Não acendeu: localização antiga',
+    'blocked_daylight':'Not turned on: daylight' if en else 'Não acendeu: ainda era dia',
+    'blocked_engine_off':'Not turned on: car engine off' if en else 'Não acendeu: motor do carro desligado',
+    'blocked_reflector_on':'Already on' if en else 'O refletor já estava aceso',
+    'waiting_approach_distance':'Waiting for the distance' if en else 'Aguardando a distância',
+    'waiting_context':'Waiting for data' if en else 'Aguardando os dados',
+    'waiting_location_refresh':'Waiting for a new location' if en else 'Aguardando nova localização',
+    'location_refresh_failed':'Location update failed' if en else 'Falha ao atualizar a localização',
+    'evaluating':'Checking' if en else 'Em análise'
+} -%}
+{%- if has_value(id) -%}
+{{ reasons.get(states(id), 'Unrecognized result' if en else 'Resultado não reconhecido') }} · {{ age(state_attr(id,'updated_at'), lang) }}
+{%- else -%}
+{{ 'No reading' if en else 'Sem leitura' }}
+{%- endif -%}
 {%- endmacro %}

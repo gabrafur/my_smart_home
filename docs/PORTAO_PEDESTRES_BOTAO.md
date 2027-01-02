@@ -68,6 +68,10 @@ disparar eventos no HA consegue imitar o botão: a origem não é uma credencial
 Com o relé fora do ar, o próprio botão aparece indisponível. O estado do relé é
 o do comando, não o da fechadura: o sensor do portão não comprova o destravamento.
 
+## Botões físicos previstos
+
+O proprietário vai instalar dois botões Zigbee para este portão (30/12/2026). Cada um deve funcionar como o botão da garagem de hoje: um toque simples dá um pulso, sem confirmação. Ainda não existe código para isso: o fluxo só aceita o pedido do painel e recusa entrada MQTT de botão. Depois de parear, crie uma entrada própria para cada botão, com o tópico em binding privado, e leve as duas à mesma decisão, com o bloqueio de 5 s comum ao painel. O botão da garagem nunca pode acionar este portão, nem o contrário. É mudança de acesso, de alto risco: exige os revisores e a decisão do proprietário.
+
 ## Permissões
 
 - Quem acessa o painel Casa pode usar o botão, como no portão da garagem.

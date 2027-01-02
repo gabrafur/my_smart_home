@@ -31,6 +31,9 @@ FLOW = '/api/config/config_entries/options/flow'
 ALLOWED = [(method, re.compile(path)) for method, path in (
     ('POST', '/auth/login_flow'), ('POST', f'/auth/login_flow/{ID}'), ('POST', '/auth/token'),
     ('GET', r'/api/states/sensor\.[a-z0-9_]{1,200}'),
+    # Read only, for the check after a restart: the state reader of the AIs does not show these five.
+    ('GET', r'/api/states/(climate\.ar_condicionado_quarto_principal|input_boolean\.claude_alertas_iphone'
+            r'|button\.acionar_portao_de_pedestres|switch\.rele_acionador_portao|switch\.rele_abertura_portao_pedestre)'),
     ('GET', r'/api/config/config_entries/entry\?domain=template'),
     ('POST', FLOW), ('POST', f'{FLOW}/{ID}'), ('DELETE', f'{FLOW}/{ID}'),
     ('POST', '/api/services/homeassistant/reload_custom_templates'),
@@ -55,14 +58,14 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def call(method, path, body=None, token=None, form=False):
+def call(method, path, body=None, token=None, form=False, seconds=20):
     need(any(method == m and p.fullmatch(path) for m, p in ALLOWED), 'action_not_allowed')
     data = None if body is None else (urllib.parse.urlencode(body) if form else json.dumps(body)).encode()
     headers = {'Content-Type': 'application/x-www-form-urlencoded' if form else 'application/json'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
     try:
-        with OPENER.open(urllib.request.Request(BASE + path, data, headers, method=method), timeout=20) as answer:
+        with OPENER.open(urllib.request.Request(BASE + path, data, headers, method=method), timeout=seconds) as answer:
             return json.loads(answer.read(MAXIMUM) or b'null')
     except urllib.error.HTTPError as error:
         # The body could repeat what was sent, so only the code is reported.
@@ -93,7 +96,7 @@ def enroll():
     return 'enrolled'
 
 
-def session():
+def session(seconds=20):
     try:
         fd = os.open(CREDENTIAL, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
@@ -104,7 +107,7 @@ def session():
              'credential_exposed')
         refresh = json.load(stream)['refresh_token']
     return call('POST', '/auth/token', {'grant_type': 'refresh_token', 'refresh_token': refresh,
-                                        'client_id': CLIENT}, form=True)['access_token']
+                                        'client_id': CLIENT}, form=True, seconds=seconds)['access_token']
 
 
 def entries(token):
@@ -230,6 +233,126 @@ ws.onmessage = event => {
 """
 
 
+# The two camera dashboards kept in storage. Title, icon and access live here; the views come from the sealed plan.
+CAMERA_DASHBOARDS = {
+    'house-cameras-pt': {'title': 'Câmeras', 'icon': 'mdi:cctv', 'show_in_sidebar': True, 'require_admin': False},
+    'house-cameras': {'title': 'Cameras', 'icon': 'mdi:cctv', 'show_in_sidebar': True, 'require_admin': True},
+}
+CAMERA_ACTIONS = ('navigate', 'more-info', 'none', 'fire-dom-event', 'toggle')
+CAMERA_ENTITY = r'(camera|input_boolean|input_select|input_datetime)\.cftv_[a-z0-9_]+'
+CAMERA_GATE = {'button': 'button.acionar_portao_da_garagem', 'sensor': 'sensor.security_access_garage',
+               'contact': 'binary_sensor.sensor_portao_garagem_carros_contact'}
+CAMERA_CLIENT = r"""
+const {createHash} = require('node:crypto');
+const {url_path, mode, meta, config, auth} = JSON.parse(require('node:fs').readFileSync(0));
+const canonical = v => Array.isArray(v) ? v.map(canonical) :
+  v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k,canonical(v[k])])) : v;
+const digest = v => createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
+const need = ok => { if (!ok) process.exit(1); };
+const ws = new WebSocket('ws://127.0.0.1:8123/api/websocket');
+const waiting = new Map();
+let last = 0;
+const ask = (type, data = {}) => new Promise(done => {
+  const id = ++last;
+  waiting.set(id, done);
+  ws.send(JSON.stringify({id, type, ...data}));
+});
+const find = async () => {
+  const list = await ask('lovelace/dashboards/list');
+  need(list.success);
+  return list.result.find(row => row.url_path === url_path);
+};
+// 'same', 'empty' (created without views) or 'other'.
+const views = async () => {
+  const read = await ask('lovelace/config', {url_path, force: true});
+  if (read.success) return digest(read.result) === digest(config) ? 'same' : 'other';
+  need(read.error?.code === 'config_not_found');
+  return 'empty';
+};
+const ours = row => row.mode === 'storage' && Object.keys(meta).every(key => row[key] === meta[key]);
+const run = async () => {
+  let row = await find();
+  if (mode === 'precheck') {
+    // Any account lists the dashboards; only an administrator creates them.
+    const me = await ask('auth/current_user');
+    return need(!row && me.success && me.result.is_admin === true);
+  }
+  if (mode === 'apply') {
+    if (!row) need((await ask('lovelace/dashboards/create', {url_path, mode: 'storage', ...meta})).success);
+    row = await find();
+    need(row && ours(row));
+    const now = await views();
+    need(now !== 'other');
+    if (now === 'empty') need((await ask('lovelace/config/save', {url_path, config})).success);
+  }
+  if (mode === 'rollback') {
+    if (!row) return;
+    need(ours(row) && await views() !== 'other');
+    need((await ask('lovelace/dashboards/delete', {dashboard_id: row.id})).success);
+    return need(!await find());
+  }
+  row = await find();
+  need(row && ours(row) && await views() === 'same');
+};
+ws.onerror = ws.onclose = () => process.exit(1);
+ws.onmessage = event => {
+  const msg = JSON.parse(event.data);
+  if (msg.type === 'auth_required') return ws.send(JSON.stringify({type: 'auth', access_token: auth}));
+  if (msg.type === 'auth_ok') return run().then(() => process.exit(0), () => process.exit(1));
+  need(msg.type === 'result' && waiting.has(msg.id));
+  waiting.get(msg.id)(msg);
+  waiting.delete(msg.id);
+};
+"""
+
+
+def only_shows(node):
+    """Camera views may open pages and details and flip the playback helpers, never run a service.
+
+    The one exception is the garage button of camera-still-card, which refuses to exist without its question."""
+    if isinstance(node, str) and re.fullmatch(r'[a-z_]+\.[a-z0-9_]+', node):
+        return bool(re.fullmatch(CAMERA_ENTITY, node))
+    if isinstance(node, list):
+        return all(map(only_shows, node))
+    if not isinstance(node, dict):
+        return True
+    if 'gate' in node:
+        gate = node['gate']
+        if not (node.get('type') == 'custom:camera-still-card' and type(gate) is dict and set(gate) == {*CAMERA_GATE, 'name', 'text'}
+                and all(gate[key] == value for key, value in CAMERA_GATE.items())
+                and all(type(gate[key]) is str and gate[key] for key in ('name', 'text'))):
+            return False
+        node = {key: value for key, value in node.items() if key != 'gate'}
+    for key, value in node.items():
+        if key in ('perform_action', 'service', 'action') and isinstance(value, str) and (
+                key != 'action' or value not in CAMERA_ACTIONS):
+            return False
+        if isinstance(value, dict) and value.get('action') == 'toggle' and not str(node.get('entity')).startswith('input_boolean.cftv_'):
+            return False
+    return all(map(only_shows, node.values()))
+
+
+def camera_dashboard(mode, route, expected):
+    need(route in CAMERA_DASHBOARDS and mode in ('precheck', 'apply', 'check', 'rollback')
+         and re.fullmatch('[0-9a-f]{64}', expected), 'scope_refused')
+    group = Path('/proc/self/cgroup').read_text().strip()
+    need(re.fullmatch(r'0::/system\.slice/raspberry-admin-approval-[0-9a-f]{12}-(?:exception-)?' + mode + r'\.service', group),
+         'admin_plan_required')
+    raw = sys.stdin.buffer.read(262145)
+    need(len(raw) <= 262144 and hashlib.sha256(raw).hexdigest() == expected, 'views_refused')
+    config = json.loads(raw)
+    need(type(config) is dict and set(config) == {'title', 'views'} and only_shows(config), 'views_refused')
+    data = dict(mode=mode, url_path=route, meta=CAMERA_DASHBOARDS[route], config=config, auth=session(8))
+    try:
+        proc = subprocess.run(['/usr/bin/node', '--experimental-websocket', '-e', CAMERA_CLIENT],
+                              input=json.dumps(data).encode(), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, cwd='/', env={}, timeout=16)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError('dashboard_unconfirmed') from None
+    need(proc.returncode == 0, 'dashboard_unconfirmed')
+    return 'verified'
+
+
 def reload_templates():
     group = Path('/proc/self/cgroup').read_text().strip()
     need(re.fullmatch(r'0::/system\.slice/raspberry-admin-approval-[0-9a-f]{12}-(apply|rollback)\.service', group),
@@ -262,7 +385,7 @@ def main(args):
     os.umask(0o077)
     need(os.geteuid() == 0, 'root_required')
     actions = {'reload-templates': (0, reload_templates),
-               'security-views': (4, security_views), 'enroll': (0, enroll), 'reload-resources': (0, reload_resources), 'set-template': (3, set_template),
+               'security-views': (4, security_views), 'camera-dashboard': (3, camera_dashboard), 'enroll': (0, enroll), 'reload-resources': (0, reload_resources), 'set-template': (3, set_template),
                'template': (1, lambda title: sha(template(session(), title)['state'].rstrip())),
                'state': (1, lambda name: json.dumps(call('GET', '/api/states/' + name, token=session()),
                                                     ensure_ascii=False))}

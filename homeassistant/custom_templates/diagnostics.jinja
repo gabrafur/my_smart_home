@@ -1,0 +1,118 @@
+{# Presentation only: turns the producers' codes into plain words. It never classifies a reading,
+   and a code without a translation is shown as it came, so nothing is hidden. #}
+{% macro diagnostics(view, lang) -%}
+{% from 'formatting.jinja' import age, format_number_ptbr %}
+{% set en = lang == 'en' %}
+{% set words = {
+    'thresholds': 'By the limits' if en else 'Pelos limites',
+    'partial_metrics': 'Some sources missing' if en else 'Faltam fontes',
+    'metrics_unavailable': 'No reading' if en else 'Sem leitura',
+    'host_collector': 'Host collector' if en else 'Coletor do host',
+    'vcgencmd': 'vcgencmd',
+    'host_status_stale': 'Host reading is old' if en else 'Leitura do host antiga',
+    'complete': 'Complete' if en else 'Completa', 'partial': 'Partial' if en else 'Parcial',
+    'unavailable': 'Unavailable' if en else 'Indisponível', 'unknown': 'Unknown' if en else 'Desconhecido',
+    'fresh': 'Recent' if en else 'Recente', 'stale': 'Old' if en else 'Antiga',
+    'missing': 'Missing' if en else 'Ausente', 'failed': 'Failed' if en else 'Falhou',
+    'unsupported': 'Not supported' if en else 'Sem suporte', 'ok': 'OK', 'current': 'Current' if en else 'Atual',
+    'fan_rotation_measured': 'Spinning, measured' if en else 'Girando, medida',
+    'zero_rpm_at_idle': 'Stopped, not needed' if en else 'Parada, sem necessidade',
+    'zero_rpm_with_demand': 'Stopped while needed' if en else 'Parada quando devia girar',
+    'tachometer_unavailable': 'No speed reading' if en else 'Sem leitura de rotação',
+    'demand_unconfirmed': 'Need not confirmed' if en else 'Necessidade não confirmada',
+    'board_fan_source_unavailable': 'No reading' if en else 'Sem leitura',
+    'fan_sample_stale': 'Reading is old' if en else 'Leitura antiga',
+    'snapshot_expired': 'Reading is old' if en else 'Leitura antiga',
+    'pressure_not_corroborated': 'No sign of shortage' if en else 'Sem sinal de falta',
+    'window_warming_up': 'Still measuring' if en else 'Ainda medindo',
+    'first_sample': 'First reading' if en else 'Primeira leitura',
+    'boot_changed': 'Restarted, measuring again' if en else 'Reiniciou, medindo de novo',
+    'sample_gap': 'Gap between readings' if en else 'Lacuna entre leituras',
+    'counter_reset': 'Counter restarted' if en else 'Contador reiniciado',
+    'live_database': 'Read from the database now' if en else 'Lido do banco agora',
+    'snapshot': 'From the maintenance record' if en else 'Do registro da manutenção',
+    'insufficient_coverage_on_current_disk': 'Not enough history yet' if en else 'Ainda falta histórico',
+    'disk_unidentified': 'Disk not identified' if en else 'Disco não identificado',
+    'codex_auth_stale': 'Codex sign-in expired' if en else 'Login do Codex vencido',
+    'provider_usage_limit': 'Codex credits ran out' if en else 'Créditos do Codex esgotados',
+    'agent_incomplete': 'Ended without a receipt' if en else 'Terminou sem recibo',
+    'remote_not_synchronized': 'Repository not in sync' if en else 'Repositório fora de sincronia',
+    'timeout': 'Time limit exceeded' if en else 'Tempo máximo excedido',
+    'process_failed': 'The agent failed' if en else 'O agente falhou',
+    'process_start_failed': 'The agent did not start' if en else 'O agente não iniciou',
+    'unapproved_paths': 'Changed files outside the docs' if en else 'Alterou arquivos fora da documentação',
+    'validation_failed': 'Validation refused it' if en else 'A validação recusou'
+} %}
+{% set nothing = [none, '', 'None', 'none', 'null', 'unknown', 'unavailable'] %}
+{% macro word(code) -%}{% if code in nothing %}—{% else %}{{ words.get(code, '`' ~ code ~ '`') }}{% endif %}{%- endmacro %}
+{% macro ago(value) -%}{% if value in nothing %}—{% elif en %}{{ age(value, 'en') }} ago{% else %}há {{ age(value) }}{% endif %}{%- endmacro %}
+{# Only a reported true or false gets a mark. #}
+{% macro flag(value, yes, no) -%}{% if value in [true, 'True', 'on'] %}⚠️ {{ yes }}{% elif value in [false, 'False', 'off'] %}✅ {{ no }}{% else %}—{% endif %}{%- endmacro %}
+{% set read = 'Read' if en else 'Lido' %}
+{% if view == 'server' %}
+{% set id = 'sensor.raspberry_pi_health' %}
+{% set lost = state_attr(id, 'missing_sources') %}
+| | |
+|:--|:--|
+| {{ 'How it is rated' if en else 'Como classifica' }} | {{ word(state_attr(id, 'classification_reason')) }} |
+| {{ 'Sources' if en else 'Fontes' }} | {% if lost is not sequence or lost is string %}—{% elif lost | length == 0 %}✅ {{ 'All read' if en else 'Todas lidas' }}{% else %}⚠️ {% for item in lost %}`{{ item }}` {% endfor %}{% endif %} |
+| {{ read }} | {{ ago(state_attr(id, 'collected_at')) }} |
+{% elif view == 'power' %}
+{% set id = 'sensor.raspberry_pi_throttled_hex' %}
+{% set raw = states(id) %}
+{% set bits = raw | int(-1, 16) %}
+{% set usb = state_attr('sensor.raspberry_pi_power_supply_current', 'usb_over_current_detected') %}
+| | {{ 'Now' if en else 'Agora' }} | {{ 'Since boot' if en else 'Desde o boot' }} |
+|:--|:--|:--|
+{#- The dashes keep the rows together: a blank line would end the Markdown table. #}
+{%- for name, attribute, bit in [
+    ('Low voltage' if en else 'Subtensão', 'under_voltage_now', 65536),
+    ('Slowed down' if en else 'Processador reduzido', 'throttled_now', 262144),
+    ('Heat limit' if en else 'Limite de calor', 'soft_temperature_limit_now', 524288)] %}
+| {{ name }} | {{ flag(state_attr(id, attribute), 'Yes' if en else 'Sim', 'No' if en else 'Não') }} | {% if bits < 0 %}—{% else %}{{ flag((bits // bit) % 2 == 1, 'Yes' if en else 'Sim', 'No' if en else 'Não') }}{% endif %} |
+{%- endfor %}
+| {{ 'USB over-current' if en else 'Sobrecorrente USB' }} | | {% if usb is number %}{{ flag(usb > 0, 'Yes' if en else 'Sim', 'No' if en else 'Não') }}{% else %}—{% endif %} |
+
+{{ word(state_attr(id, 'throttling_source')) }} · {{ word(state_attr(id, 'throttling_status')) }} · `{{ raw }}`
+{% elif view == 'fan' %}
+{% set id = 'sensor.raspberry_pi_board_fan_status' %}
+| | |
+|:--|:--|
+| {{ 'Status' if en else 'Situação' }} | {{ word(state_attr(id, 'reason')) }} |
+| {{ 'Reading' if en else 'Leitura' }} | {{ word(state_attr(id, 'coverage')) }} · {{ word(state_attr(id, 'freshness')) }} |
+| {{ 'Recovery' if en else 'Recuperação' }} | {{ flag(state_attr(id, 'recovery_pending'), 'Pending' if en else 'Pendente', 'Nothing pending' if en else 'Nada pendente') }} |
+| {{ read }} | {{ ago(states('sensor.raspberry_pi_board_fan_sample')) }} |
+{% elif view == 'memory' %}
+{% set id = 'sensor.raspberry_pi_memory_pressure' %}
+{% set seconds = state_attr(id, 'window_seconds') %}
+| | |
+|:--|:--|
+| {{ 'Status' if en else 'Situação' }} | {{ word(state_attr(id, 'reason')) }} |
+| {{ 'Observed for' if en else 'Observado por' }} | {% if seconds is number %}{{ format_number_ptbr(seconds / 60) }} min{% else %}—{% endif %} |
+| {{ 'Readings' if en else 'Leituras' }} | {{ format_number_ptbr(state_attr(id, 'sample_count')) if state_attr(id, 'sample_count') is number else '—' }} |
+| {{ read }} | {{ ago(state_attr(id, 'collected_at')) }} |
+{% elif view == 'storage' %}
+{% set rec = 'sensor.raspberry_pi_recorder_storage_usage' %}
+{% set trend = state_attr('sensor.raspberry_pi_raspberry_storage_status', 'history_reason') %}
+| | |
+|:--|:--|
+| {{ 'Recorder size' if en else 'Tamanho do Recorder' }} | {{ word(state_attr(rec, 'numerator_source')) }} |
+| {{ 'Maintenance record' if en else 'Registro da manutenção' }} | {{ word(state_attr(rec, 'snapshot_status')) }} |
+| {{ 'Trends' if en else 'Tendências' }} | {{ word(trend) if trend not in nothing else ('✅ ' ~ ('Enough history' if en else 'Histórico suficiente') if has_value('sensor.raspberry_pi_raspberry_storage_status') else '—') }} |
+| {{ 'Power chip (PMIC)' if en else 'Chip de energia (PMIC)' }} | {{ word(states('sensor.raspberry_pi_pmic_telemetry')) }} |
+| {{ read }} | {{ ago(state_attr('sensor.raspberry_pi_system_disk', 'collected_at')) }} |
+{% elif view == 'routines' %}
+{% set run = 'sensor.raspberry_pi_storage_health_run' %}
+{% set doc = 'sensor.revisao_semanal_da_documentacao' %}
+{% set fails = state_attr(run, 'consecutive_failures') %}
+{% set result = state_attr(doc, 'last_result') %}
+{% set next = state_attr(doc, 'next_run') %}
+{% set commit = state_attr(doc, 'last_commit') %}
+| | |
+|:--|:--|
+| Storage Health | {% if fails is number %}{{ flag(fails > 0, format_number_ptbr(fails) ~ (' failures in a row' if en else ' falhas seguidas'), 'No failures' if en else 'Sem falhas') }}{% else %}—{% endif %} · {{ ago(state_attr(run, 'last_attempt_at')) }} |
+| {{ 'Documentation review' if en else 'Revisão documental' }} | {% if result == 'success' %}✅ {{ 'Finished' if en else 'Concluída' }}{% elif result == 'failed' %}⚠️ {{ word(state_attr(doc, 'last_reason')) }}{% else %}{{ word(state_attr(doc, 'last_reason')) }}{% endif %} · {{ ago(state_attr(doc, 'last_finished')) }} |
+| {{ 'Next review' if en else 'Próxima revisão' }} | {{ as_timestamp(next) | timestamp_custom('%d/%m · %H:%M') if next not in nothing else '—' }} |
+| {{ 'Last commit' if en else 'Último commit' }} | {% if commit in nothing %}—{% else %}`{{ commit }}`{% endif %} |
+{% endif %}
+{%- endmacro %}

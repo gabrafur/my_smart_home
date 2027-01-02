@@ -14,10 +14,11 @@ DASHBOARD = (Path(__file__).parents[1] / "dashboards" / "sistema.yaml").read_tex
 # Servidor gaps per column 186/157/242 px at 1920 (before: 435/99/120), 215/220/209 at 1366 and
 # 186/191/208 at 1440; spans 2 and 3 left more holes, 5 is the same as 4.
 EXPECTED = {
-    "servidor": {"Processamento": 3, "Memória": 2, "Armazenamento": 4, "Energia e refrigeração": 2,
-                 "Disco do sistema": 3, "Saúde do SSD (SMART)": 4, "Docker no disco": 2, "Host e Home Assistant": 2},
-    "uso-codex": {"Limite oficial do plano": 2, "Tendência da janela semanal": 2, "Uso registrado neste computador": 3},
-    "uso-rtx": {"Resultado de hoje · UTC": 3, "Total acumulado": 3},
+    "server": {"Processamento": 2, "Memória": 2},
+    # 27/12/2026: the disk sections left Servidor for their own tab.
+    "disks": {"Docker no disco": 2},
+    "codex": {"Limite oficial do plano": 2, "Tendência da janela semanal": 2, "Uso registrado neste computador": 3},
+    "rtx": {"Resultado de hoje · UTC": 3, "Total acumulado": 3},
 }
 
 
@@ -26,13 +27,14 @@ def view(path: str) -> str:
 
 
 class SistemaDesktopPackingTest(unittest.TestCase):
-    def test_zigbee_has_one_column_and_keeps_mobile_reading_order(self) -> None:
-        text = view("zigbee")
-        self.assertIn("max_columns: 1", text)
-        self.assertEqual(text.count("      - type: grid"), 1)
-        self.assertNotIn("row_span:", text)
-        self.assertLess(text.index("Cobertura Zigbee"), text.index("Sinal no mapa"))
-        self.assertLess(text.index("Sinal no mapa"), text.index("Estado da rede"))
+    def test_zigbee_tab_has_a_name_and_keeps_mobile_reading_order(self) -> None:
+        # Home Assistant shows only the icon when a tab has one, so no main tab may have an icon.
+        head, text = DASHBOARD.split("    path: zigbee\n", 1)[0], view("zigbee")
+        self.assertTrue(head.endswith("  - title: Zigbee\n"))
+        self.assertNotRegex(text, r"(?m)^    icon:")
+        order = [text.index(f"heading: {name}") for name in
+                 ("Rede Zigbee", "Sinal por aparelho", "Quedas da rede")]
+        self.assertEqual(order, sorted(order))
 
     def test_tall_sections_span_rows_so_short_ones_pack_beside_them(self) -> None:
         for path, expected in EXPECTED.items():
@@ -48,11 +50,10 @@ class SistemaDesktopPackingTest(unittest.TestCase):
         self.assertNotRegex(DASHBOARD, r"column_span: 3\n\s+row_span|row_span: \d\n\s+column_span: 3")
 
     def test_external_temporary_review_has_its_own_section_after_disk_backups(self) -> None:
-        text = view("servidor")
+        text = view("disks")
         heading = "            heading: Temporários fora do repositório\n"
         self.assertIn("\n      - type: grid\n        cards:\n          - type: heading\n" + heading, text)
         self.assertLess(text.index("heading: Backups no disco"), text.index(heading))
-        self.assertLess(text.index(heading), text.index("heading: Histórico"))
         block = text.split(heading, 1)[1].split("\n      - type: grid", 1)[0]
         self.assertIn("states('sensor.raspberry_pi_external_temporary_review')", block)
         self.assertIn("entity: sensor.raspberry_pi_external_temporary_allocated", block)

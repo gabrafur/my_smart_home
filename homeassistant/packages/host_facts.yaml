@@ -1,0 +1,27 @@
+# Fatos que os coletores do host gravam (01/01/2027). Aqui só chegam ao Home Assistant; quem decide e avisa é o
+# Node-RED (monitoramento_conexoes_ia e uso_claude), que não abre arquivo. Sem arquivo, o sensor fica sem leitura.
+command_line:
+  - sensor:
+      name: AI Connections Facts
+      unique_id: ai_connections_facts
+      icon: mdi:connection
+      command: "cat /config/.mcp-connections/status.json 2>/dev/null || echo '{}'"
+      command_timeout: 20
+      scan_interval: 30
+      value_template: "{{ value_json.checked_at | default('unknown') }}"
+      json_attributes: [schema, checked_at, units, tunnel, vault_tunnel, claude, use, tools]
+  - sensor:
+      name: Claude Usage Facts
+      unique_id: claude_usage_facts
+      icon: mdi:creation-outline
+      command: "cat /config/.claude-usage/status.json 2>/dev/null || echo '{}'"
+      command_timeout: 20
+      scan_interval: 60
+      value_template: "{{ value_json.checked_at | default('unknown') }}"
+      json_attributes: [schema, checked_at, reason, limits_at, limits, local]
+
+recorder:
+  exclude:
+    entities:
+      - sensor.ai_connections_facts
+      - sensor.claude_usage_facts

@@ -43,7 +43,7 @@ def main() -> None:
     assert 'motor === "off"' in status and "Engine unknown" in status
     assert "hass-more-info" in status
     for source in (dashboard, (DASHBOARD.parent / "en/vehicle_primary.yaml").read_text()):
-        main_view = source.split("    path: detalhes")[0].rsplit("  - title:", 1)[0]
+        main_view = source.split("    path: fuel")[0].rsplit("  - title:", 1)[0]
         assert main_view.count("custom:vehicle-status-card") == 1
         assert "engine: binary_sensor.vehicle_primary_engine" in main_view
         assert "entity: binary_sensor.vehicle_primary_engine" not in main_view
@@ -51,6 +51,10 @@ def main() -> None:
         assert "data_age_min" not in main_view
         assert main_view.count("\n      - type: grid\n") == 4
         assert main_view.index("vehicle-status-card") < main_view.index("vehicle-range-card")
+        # The analyses have their own page, drawn like Energy (owner, 30/12/2026).
+        fuel_view = source.split("    path: fuel\n", 1)[1].split("\n  - title: ", 1)[0]
+        assert "month-comparison-card" not in main_view and fuel_view.count("custom:month-comparison-card") == 4
+        assert fuel_view.index("fuel-overview-card") < fuel_view.index("month-comparison-card")
         grid = main_view.split("vehicle-range-card")[1].split("square: false")[0]
         assert "columns: 2" in grid
         bypass = main_view.split("visibility:")[1].split("content:")[0]
@@ -132,12 +136,24 @@ def main() -> None:
     for attr in ("approaching_interval_minutes", "away_interval_minutes", "home_interval_minutes",
                  "quiet_start_hour", "quiet_end_hour"):
         assert f"a.{attr}" in card
-    details = dashboard.split("    path: detalhes", 1)[1]
-    assert "max_columns: 3" in details and "row_span:" not in details
+    details = dashboard.split("    path: details", 1)[1]
+    assert "max_columns: 3" in details
+    # Owner, 27/12/2026: charts that say something. Kilometres come from the odometer and the
+    # percentages keep a fixed 0-100 scale, so a one-point change never looks like a drop.
+    history = details.split("heading: Histórico\n", 1)[1].split("\n      - type: grid", 1)[0]
+    assert history.count("type: statistics-graph") == 2
+    assert history.count("max_y_axis: 100") == 2 and "custom:daily-distance-card" in history
+    assert "estimated_fuel_efficiency" not in history
     assert details.count("\n      - type: grid") == 3
-    assert details.index("view: trips") < details.index("type: history-graph") < details.index("view: diagnostics")
+    # Owner, 31/12/2026: every trip, by day, with where it began and ended on the map.
+    assert "type: custom:vehicle-trips-card" in details and "entity: sensor.vehicle_primary_trips_m\n" in details
+    assert details.index("vehicle-trips-card") < details.index("type: custom:day-times-card") < details.index("view: diagnostics") < details.index("view: model")
+    trips = (DASHBOARD.parents[1] / "www/house-usage-cards.js").read_text().split("class VehicleTripsCard", 1)[1].split("customElements.define", 1)[0]
+    for text in ('type="date"', "Linha reta entre os estacionamentos", "Parado no trânsito", "Velocidade média", "estimado", "Position not confirmed"):
+        assert text in trips, text
+    assert "callService" not in trips and "http" not in trips
+    assert "sensor.vehicle_primary_trips_m*" in controls
     assert details.count("type: custom:vehicle-details-card") == 2
-    assert "max-height:435px;overflow:auto" in card
     assert 'toLocaleString("pt-BR"' in card
     assert "ignora o prazo periódico e a pausa noturna" not in dashboard
     assert "Cache consultado em" in dashboard
@@ -151,7 +167,7 @@ def main() -> None:
     assert dashboard.count("entity_id: input_button.vehicle_primary_lock_now") == 2
     assert "name: Destravar portas" in dashboard
     assert dashboard.count("entity_id: input_button.vehicle_primary_unlock_now") == 2
-    assert dashboard.count("entity: sensor.vehicle_primary_car_battery_level") == 1
+    assert dashboard.count("entity: sensor.vehicle_primary_car_battery_level") == 2  # now and by day
     assert "name: Bateria 12 V" in dashboard
     assert "perform_action: lock.lock" not in dashboard
     assert "perform_action: lock.unlock" not in dashboard
@@ -175,9 +191,8 @@ def main() -> None:
     assert "trip_average" not in overview
     assert "estimated_fuel_efficiency" not in overview
     assert "fuel_efficiency" not in overview
-    assert "heading: Viagens e modelo Bluelink" in dashboard
+    assert "heading: Viagens\n" in dashboard
     assert "O Bluelink não fornece litros consumidos por viagem" in card
-    assert "trip.estimated_km_per_l" in card
     assert "referência da janela" not in dashboard
     assert "Consumo sem amostras suficientes" not in dashboard
     assert dashboard.index("**Último comando remoto**") < dashboard.index(

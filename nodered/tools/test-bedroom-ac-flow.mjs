@@ -70,21 +70,21 @@ for (const payload of commands) {
   frames.add(hex);
 }
 assert.equal(frames.size, 16);
-// Included files can be private to the house; only the card structure matters here.
-const schema = yaml.DEFAULT_SCHEMA.extend([new yaml.Type("!include", { kind: "scalar", construct: file => file })]);
-for (const lang of ["", "en/"]) {
-  const dash = yaml.load(read("../../homeassistant/dashboards/" + lang + "casa.yaml"), { schema });
-  const view = dash.views.find(v => v.path === "ambientes");
-  const section = view.sections.find(s => s.cards.some(c => c.type === "heading" && c.icon === "mdi:air-conditioner"));
-  const start = section.cards.findIndex(c => c.icon === "mdi:air-conditioner");
-  assert.equal(section.cards[start - 1].area, "bedroom");
-  const buttons = section.cards.slice(start + 2, start + 18);
-  assert.equal(buttons.length, 16);
-  buttons.forEach((button, i) => {
-    assert.deepEqual(button.grid_options, { columns: 3, rows: 1 });
-    assert.deepEqual(button.tap_action, { action: "perform-action", perform_action: "mqtt.publish",
-      data: { topic: get("request").topic, payload: commands[i], retain: false } });
-    if (i < 14) assert.equal(button.name, commands[i] + " °C");
-  });
+// The sixteen buttons stay as entities; the panels show only the thermostat, which speaks to this same input.
+const buttons = Object.values(JSON.parse(read("../../scripts/raspberry-mcp/ha-lights/bedroom-ac.json")).components);
+assert.deepEqual(buttons.map(b => b.payload_press).sort(), [...commands].sort());
+buttons.forEach(b => assert.deepEqual([b.platform, b.command_topic, b.retain], ["button", get("request").topic, false]));
+const thermostat = yaml.load(read("../../homeassistant/packages/ar_quarto_principal.yaml")).mqtt.climate[0];
+for (const key of ["mode_command_topic", "temperature_command_topic", "mode_state_topic", "temperature_state_topic"]) {
+  assert.equal(thermostat[key], get("request").topic);
 }
-console.log("Bedroom AC: 16 IR frames, both dashboards, availability, dedupe and dry-run OK");
+assert.equal(thermostat.retain, false);
+for (const lang of ["", "en/"]) {
+  const text = read("../../homeassistant/dashboards/" + lang + "casa.yaml");
+  assert.match(text, /entity: climate\.ar_condicionado_quarto_principal\n/);
+  assert.doesNotMatch(text, /button\.ar_condicionado_quarto_principal/);
+  // The thermostat has no command for the light of the unit, so that one alone is published by the panel.
+  const sent = [...text.matchAll(/perform_action: mqtt\.publish\n +data:\n +topic: (\S+)\n +payload: "?(\w+)"?\n +retain: (\S+)\n/g)].map(m => m.slice(1));
+  assert.deepEqual(sent, [[get("request").topic, "light", "false"]]);
+}
+console.log("Bedroom AC: 16 IR frames, buttons, thermostat, both dashboards, availability, dedupe and dry-run OK");
