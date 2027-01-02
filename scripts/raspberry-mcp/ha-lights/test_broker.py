@@ -261,7 +261,7 @@ class HouseTests(unittest.TestCase):
     def run_req(self, req, policy=POLICY):
         return b.handle(req, policy, self.ha, self.ledger, self.clock, self.clock.sleep)
 
-    def test_bedroom_buttons_match_dashboard_and_never_confirm_ir(self):
+    def test_bedroom_buttons_cover_every_command_and_never_confirm_ir(self):
         from pathlib import Path
         import re
         config = json.loads(Path(__file__).with_name('bedroom-ac.json').read_text())
@@ -269,7 +269,8 @@ class HouseTests(unittest.TestCase):
         payloads = [str(t) for t in range(17, 31)] + ['light', 'off']
         self.assertCountEqual([x['payload_press'] for x in buttons], payloads)
         dashboard = (Path(__file__).resolve().parents[3] / 'homeassistant/dashboards/casa.yaml').read_text()
-        self.assertCountEqual(re.findall(r'home/bedroom/ac/intent\s+payload: "([^"]+)"\s+retain: false', dashboard), payloads)
+        # The panel shows the thermostat; of the buttons, it repeats only the light of the unit.
+        self.assertEqual(re.findall(r'home/bedroom/ac/intent\s+payload: "([^"]+)"\s+retain: false', dashboard), ['light'])
         for button in buttons:
             self.assertEqual(button['command_topic'], 'home/bedroom/ac/intent')
             self.assertFalse(button['retain'])
