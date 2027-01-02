@@ -35,7 +35,7 @@ FILES = {
     'recorder-dry-run.mjs': (APP / 'recorder-dry-run.mjs',
         'ha-states/recorder-dry-run.mjs', None, '24b2386a8700dff1b9930bb921efd9ae4d585ae5b763ecd029654a56ad7f5ffc', 0o644),
     'broker.py': (STATES / 'broker.py', 'ha-states/broker.py',
-                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', 'b1e143667d80e6fe9d26dec764575b4330d48a7a1a351ccb3909fc5e61dd5f2b', 0o644),
+                  '6aa1704eca341f3c45edeac4b73106552ceaacc8dff2283c22683b289f520bfb', '13493e0aac326fe61a28e24d3fa9e1becc0ef480ac7020db55d5a3d8788a157a', 0o644),
     'diagnostics-broker.py': (DIAGNOSTICS / 'broker.py',
         'household-diagnostics/broker.py', None, '00d17fbbcf3ab296d1c7d3a0b938c618b89c9c34f34df38527eb807b7894dd5c', 0o644),
     'raspberry-household-diagnostics.socket': (UNITS / DIAGNOSTICS_UNIT,

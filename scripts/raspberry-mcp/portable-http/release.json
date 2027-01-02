@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "files": {
-    "gateway.py": "ca5e6daa75b5c7227927c08b917a3edb64416fef814bfa1fb9f0a7984a31f54a",
+    "gateway.py": "82dd853a5ce55a2ac892f388d52e5777342e7e1f4fc5df854058f4000ac8373d",
     "raspberry-mcp-http.service": "72c929f5fd0f1f72dc9b57fba094c903db190f1bd7e12eac12e23732eb879792"
   },
   "loopback_only": true,

@@ -38,8 +38,11 @@ abrir domínios nem atributos novos.
   `control_denied_entity` (negadas no código da ferramenta de controle),
   `disabled_in_home_assistant`, `not_in_live_states` e `pending_nightly_review`.
 - Retidos: com `presence`, `personal_content`, `trip_content`, `physical_identifier`,
-  `network_identifier`, `duplicate_alias` ou `invalid_entity_id` a linha sai sem `entity_id`
-  e sem estado; `withheld_ids` dá a contagem.
+  `network_identifier`, `private_name`, `duplicate_alias` ou `invalid_entity_id` a linha sai sem
+  `entity_id` e sem estado; `withheld_ids` dá a contagem. A mesma regra vale para entidade que
+  só existe no registro, sem estado ao vivo.
+- Os três computadores de trabalho só devolvem valores previstos no broker para cada campo, em
+  todas as visões. Qualquer outro texto vira `unknown` no estado e `null` no atributo.
 - `totals`, `by_domain` e `by_integration` contam todo o conjunto, não só a página. `domain`
   aceita qualquer domínio nessa visão, e `status` filtra. Páginas com `page_size`/`offset` e
   o mesmo `capture_id` enquanto o conjunto e o filtro não mudarem.

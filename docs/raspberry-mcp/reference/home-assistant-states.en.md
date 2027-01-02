@@ -38,8 +38,11 @@ without opening new domains or attributes.
   `control_denied_entity` (denied in the control tool's code),
   `disabled_in_home_assistant`, `not_in_live_states` and `pending_nightly_review`.
 - Withheld: with `presence`, `personal_content`, `trip_content`, `physical_identifier`,
-  `network_identifier`, `duplicate_alias` or `invalid_entity_id` the row comes out without
-  `entity_id` and without state; `withheld_ids` gives the count.
+  `network_identifier`, `private_name`, `duplicate_alias` or `invalid_entity_id` the row comes
+  out without `entity_id` and without state; `withheld_ids` gives the count. The same rule
+  applies to an entity that only exists in the registry, without a live state.
+- The three work computers only return values the broker foresees for each field, in every
+  view. Any other text becomes `unknown` in the state and `null` in the attribute.
 - `totals`, `by_domain` and `by_integration` count the whole set, not just the page.
   `domain` accepts any domain in this view, and `status` filters. Pages with
   `page_size`/`offset` and the same `capture_id` while the set and the filter do not change.

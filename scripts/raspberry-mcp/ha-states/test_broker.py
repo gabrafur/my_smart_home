@@ -682,7 +682,7 @@ class CoverageTests(unittest.TestCase):
             'sensor.raspberry_pi_health': {'state': 'ok', 'attributes': {}, 'last_updated': old, 'last_reported': old},
             'switch.lampada_varanda': {'state': 'on', 'attributes': {}, 'last_updated': fresh},
             'climate.sala': {'state': 'unavailable', 'attributes': {}, 'last_updated': fresh},
-            'camera.portao': {'state': 'idle', 'attributes': {'access_token': 'secret', 'entity_picture': '/api/x?token=secret'}, 'last_updated': fresh},
+            'camera.portao': {'state': 'idle', 'attributes': {'access_token': 'synthetic-secret', 'entity_picture': '/api/x?token=secret'}, 'last_updated': fresh},
             'device_tracker.mobile_primary': {'state': 'home', 'attributes': {}, 'last_updated': fresh},
             'switch.rele_acionador_portao': {'state': 'off', 'attributes': {}, 'last_updated': fresh}})
 
@@ -707,6 +707,136 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(out['by_integration']['zigbee2mqtt']['total'], 2)
         self.assertEqual(out['totals']['total'], 9)
         self.assertEqual((rows['sensor.old_disabled']['status'], rows['sensor.old_disabled']['reason']), ('out_of_scope', 'disabled_in_home_assistant'))
+
+    def test_private_names_stay_out_with_or_without_a_live_state(self):
+        curated = ['sensor.work_computer_%d' % n for n in (1, 2, 3)]
+        private = ['sensor.work_computer_example_company', 'sensor.work_computer_4', 'switch.work_computer_example_company',
+                   'update.work_computer_example_company']
+        sources, ha = FakeCoverage().load(), self.ha()
+        sources['pinned'] = dict.fromkeys(curated, {'label': 'x', 'attributes': []})
+        for entity in curated + private + ['sensor.work_computer_registry_only', 'sensor.work_computer_disabled', 'sensor.registry_only']:
+            sources['entries'][entity] = {'entity_id': entity, 'platform': 'mqtt', 'disabled_by': 'user' if 'disabled' in entity else None}
+        for entity in private + curated[:2]:
+            ha.rows[entity] = {'state': 'Example Company', 'attributes': {'device_class': 'example_company'}, 'last_updated': B.utc(NOW)}
+        class Sources:
+            def load(self):
+                return sources
+        out = B.handle(req(view='coverage', page_size=300), POLICY, ha, clock=lambda: NOW, zigbee=FakeZigbee({}), sources=Sources())
+        rows = {r['entity_id']: r for r in out['items']}
+        self.assertEqual(sorted(i for i in rows if 'work_computer' in i), curated)
+        self.assertEqual(rows['sensor.registry_only']['reason'], 'not_in_live_states')
+        self.assertNotIn('example_company', json.dumps(out).lower().replace(' ', '_'))
+        self.assertEqual(out['withheld_ids'], 8)
+        # Neither the installed rules nor the curated list are needed to hide them.
+        sources['rules'] = dict(sources['rules'], deny_patterns=[d for d in sources['rules']['deny_patterns'] if d['reason'] != 'private_name'])
+        for pinned in (sources['pinned'], {}):
+            sources['pinned'] = pinned
+            out = B.handle(req(view='coverage', page_size=300), POLICY, ha, clock=lambda: NOW, zigbee=FakeZigbee({}), sources=Sources())
+            self.assertEqual(sorted(r['entity_id'] for r in out['items'] if 'work_computer' in (r['entity_id'] or '')), curated)
+            self.assertNotIn('example_company', json.dumps(out).lower().replace(' ', '_'))
+        # A policy that already carries such an id does not serve it, and the curated label is always the fixed one.
+        rule = {'label': 'Example Company', 'attributes': ['name', 'example_company', 'battery']}
+        policy = dict(POLICY, entities=dict(POLICY['entities'], **{e: rule for e in private + curated}))
+        for args in ({}, {'search': 'work_computer'}, {'search': 'company'}, {'domain': 'sensor'}, {'domain': 'update'}, {'view': 'coverage'}, {'entity_ids': curated}):
+            out = B.handle(req(**args), policy, ha, clock=lambda: NOW, zigbee=FakeZigbee({}), sources=Sources())
+            self.assertEqual(out['state'], 'observed')
+            self.assertNotIn('example_company', json.dumps(out).lower().replace(' ', '_'), args)
+        self.assertEqual([r['label'] for r in B.handle(req(entity_ids=curated), policy, ha, clock=lambda: NOW, zigbee=FakeZigbee({}))['entities']],
+                         ['Computador de trabalho %d' % n for n in (1, 2, 3)])
+        for entity in private:
+            out = B.handle(req(entity_id=entity), policy, ha, clock=lambda: NOW, zigbee=FakeZigbee({entity: {}}))
+            self.assertEqual((out['state'], out['reason']), ('refused', 'entity_not_registered'))
+            out = B.history_view({'host': 'raspberry', 'entity_id': entity}, B.public_policy(policy), ha, NOW)
+            self.assertEqual((out['state'], out['reason']), ('refused', 'entity_not_registered'))
+
+    def test_private_registry_ids_stay_hidden_in_every_read_path(self):
+        private = ['switch.example_mac_address', 'switch.example_phone', 'camera.example_phone', 'light.example_phone']
+        sources = FakeCoverage().load()
+        sources['entries'] = {name: {'entity_id': name, 'platform': 'mobile_app' if name.endswith('_phone') else 'mqtt'}
+                              for name in [*private, 'switch.public_plug', 'camera.public_yard']}
+
+        class Sources:
+            def load(self):
+                return sources
+        policy = dict(POLICY, entities={})
+        for radio in ({}, {name: '0xa4c138483adc374d' for name in [*private, 'switch.public_plug']}):
+            out = B.handle(req(view='coverage', page_size=300), policy, FakeHA({}), clock=lambda: NOW, zigbee=FakeZigbee(radio), sources=Sources())
+            self.assertEqual({row['entity_id'] for row in out['items']} - {None}, {'switch.public_plug', 'camera.public_yard'})
+            self.assertEqual(out['withheld_ids'], len(private), out)
+            self.assertNotIn('example', json.dumps(out))
+
+    def test_both_times_inside_a_work_computer_are_rewritten(self):
+        entity = 'sensor.work_computer_1'
+        policy = dict(POLICY, entities={entity: {'label': 'x', 'attributes': ['last_seen_at', 'last_command_at']}})
+        for odd in ('2026-12-31T10:00:00.1Z', '2026-12-31T10:00:00.100Z', '2026-12-31T10:00:00.100000Z'):
+            rows = {entity: {'state': 'on', 'attributes': {'last_seen_at': odd, 'last_command_at': odd}}}
+            for args in ({'entity_id': entity}, {'domain': 'sensor'}):
+                text = json.dumps(B.handle(req(**args), policy, FakeHA(rows), clock=lambda: NOW, zigbee=FakeZigbee({}), sources=FakeCoverage()))
+                self.assertEqual(text.count('2026-12-31T10:00:00.100000+00:00'), 2, text)
+                self.assertNotIn(odd, text)
+
+    def test_times_of_a_work_computer_are_rewritten(self):
+        entity = 'sensor.work_computer_1'
+        odd = '2026-12-31X10:00:00.1234567+00:00'
+        self.assertIsNotNone(B.stamp(odd))
+        policy = dict(POLICY, entities={entity: {'label': 'x', 'attributes': ['last_seen_at']}})
+        rows = {entity: {'state': 'on', 'attributes': {'last_seen_at': '2026-99-31T10:00:00Z'}, 'last_changed': odd, 'last_updated': odd, 'last_reported': odd}}
+        sources = FakeCoverage().load()
+        sources['pinned'] = policy['entities']
+        class Sources:
+            def load(self):
+                return sources
+        for args in ({'entity_id': entity}, {'domain': 'sensor'}, {'view': 'coverage'}):
+            out = json.dumps(B.handle(req(**args), policy, FakeHA(rows), clock=lambda: NOW, zigbee=FakeZigbee({}), sources=Sources()))
+            self.assertNotIn('31X10', out)
+            self.assertNotIn('1234567', out)
+            self.assertNotIn('2026-99', out)
+            self.assertIn('2026-12-31T10:00:00.123456+00:00', out)
+
+    def test_history_of_a_work_computer_has_only_foreseen_states(self):
+        entity = 'sensor.work_computer_1'
+        self.assertEqual([B.history_value(v, entity) for v in ('on', 'hibernating', 'unavailable', 'unknown')],
+                         [('observed', 'on'), ('observed', 'hibernating'), ('unavailable', None), ('unknown', None)])
+        for value in ('7', 'Example Company', 'missing', '2026-12-31T10:00:00Z'):
+            self.assertEqual(B.history_value(value, entity), ('withheld', None))
+
+    def test_coverage_reads_the_curated_entities_of_the_installed_file(self):
+        import tempfile
+        from pathlib import Path
+        here = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            for file, key in (('e', 'entities'), ('d', 'devices'), ('a', 'areas')):
+                (root / file).write_text(json.dumps({'data': {key: []}}))
+            for file in ('reconcile.py', 'rules.json'):
+                (root / file).write_bytes((here / 'eva-exposure' / file).read_bytes())
+            (root / 'pinned.json').write_bytes((here / 'ha-states/policy.json').read_bytes())
+            pinned = B.CoverageSources(root / 'e', root / 'd', root / 'a', name, str(here / 'ha-lights')).load()['pinned']
+        curated = json.loads((here / 'ha-states/policy.json').read_text())['entities']
+        self.assertEqual(set(pinned), set(curated))
+        self.assertIn('sensor.raspberry_pi_load_5m', pinned)
+
+    def test_work_computers_only_answer_with_foreseen_values(self):
+        entity = 'sensor.work_computer_1'
+        good = {'can_wake': True, 'battery': 80, 'plugged': False, 'screen': 'off', 'last_seen_at': '2026-12-31T10:00:00.000Z',
+                'last_command': 'hibernate', 'last_command_at': '2026-12-31T10:00:00Z', 'result': 'confirmed'}
+        policy = dict(POLICY, entities={entity: {'label': 'Computador de trabalho 1', 'attributes': list(good)}})
+        def read(state, attributes, **args):
+            rows = {entity: {'state': state, 'attributes': attributes, 'last_updated': B.utc(NOW), 'last_reported': B.utc(NOW)}}
+            return B.handle(req(**(args or {'entity_id': entity})), policy, FakeHA(rows), clock=lambda: NOW, zigbee=FakeZigbee({}),
+                            sources=FakeCoverage())
+        for state in ('on', 'off', 'hibernating', 'not_answering', 'not_registered'):
+            row = read(state, good)['entities'][0]
+            self.assertEqual((row['state'], row['attributes'], row['available']), (state, dict(good, last_seen_at='2026-12-31T10:00:00+00:00', last_command_at='2026-12-31T10:00:00+00:00'), True))
+        bad = 'Example Company'
+        leaks = [dict.fromkeys([*good, 'name', 'device_class', 'unit_of_measurement'], value)
+                 for value in (bad, 'example_company', [bad], {'x': bad}, 101, True)]
+        for attributes in leaks:
+            for args in ({}, {'entity_ids': [entity]}, {'domain': 'sensor'}, {'view': 'coverage'}):
+                out = read('example_company', attributes, **args)
+                self.assertNotIn('company', json.dumps(out).lower(), args)
+                if 'view' not in args:
+                    self.assertEqual(out['entities'][0]['state'], 'unknown')
 
     def test_camera_health_state_only_never_tokens(self):
         out = self.read(domain='camera')

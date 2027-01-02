@@ -34,7 +34,7 @@ class Backend:
     def __init__(self):
         self.messages, self.closed = [], False
 
-    def forward(self, q):
+    def forward(self, q, client=None, started=None):
         self.messages.append(q)
         if 'id' not in q:
             return None
@@ -56,7 +56,7 @@ class EdgeTests(unittest.TestCase):
         self.now = 1_000_000.0
         self.backends = []
 
-        def factory():
+        def factory(_seconds):
             self.backends.append(Backend())
             return self.backends[-1]
 

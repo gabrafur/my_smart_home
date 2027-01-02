@@ -5,12 +5,14 @@ Install separately from the server. Authentication is provisioned by the operato
 """
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
 import json
 import os
 from pathlib import Path
 import re
 import resource
 import secrets
+import select
 import socket
 import stat
 import sys
@@ -38,7 +40,10 @@ EDGE_METHODS = frozenset({'initialize', 'notifications/initialized', 'tools/list
 PROTOCOL = '2025-06-18'
 MAX_REQUEST = 16384
 MAX_RESPONSE = 1048576  # A full page of ha_states_read passes 256 KiB: text and structured copies.
-BACKEND_TIMEOUT = 12
+# The gateway serves one request at a time. Each clock starts when it accepts the connection: the wait
+# behind another request is not counted, and a read whose client aborted during that wait is dropped.
+PEER_TIMEOUT = 3  # To receive a whole request, and again to deliver its whole answer.
+BACKEND_TIMEOUT = 12  # Connection to the backend included, whatever the pace of the answer.
 DIAGNOSTIC_TIMEOUT = 45  # The routes wait up to 40 s for their source and then answer with the reason.
 SESSION_TTL = 60
 # One session per key, except the edge: Claude and Claude Duet may read at the same time. The Unix
@@ -79,33 +84,71 @@ def read_token(path=TOKEN_FILE):
         os.close(fd)
 
 
+def tool_name(message):
+    params = message.get('params')
+    name = params.get('name') if isinstance(params, dict) else None
+    return name if message.get('method') == 'tools/call' and isinstance(name, str) else None
+
+
+def time_limit(message):
+    return DIAGNOSTIC_TIMEOUT if tool_name(message) in DIAGNOSTIC_TOOLS else BACKEND_TIMEOUT
+
+
+def may_abandon(message):
+    """Only reads end with their client. Anything that may act keeps its connection until the answer or the limit."""
+    return message.get('method') != 'tools/call' or tool_name(message) in EDGE_TOOLS
+
+
+def remaining(ends):
+    seconds = ends - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError('request_deadline')
+    return seconds
+
+
+def gone(client):
+    """Whether the client aborted the connection (reset). A closed write side is not leaving: it may still read."""
+    watch = select.poll()
+    watch.register(client, 0)  # Only errors and the full end of the connection.
+    return bool(watch.poll(0))
+
+
+class WholeRequest(io.RawIOBase):
+    """Reads one request with a single deadline. A socket timeout alone starts again at every byte."""
+
+    def __init__(self, connection, ends):
+        self.connection, self.ends = connection, ends
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self.connection.settimeout(remaining(self.ends))
+        return self.connection.recv_into(buffer)
+
+
 class UnixSession:
-    def __init__(self):
+    def __init__(self, seconds=BACKEND_TIMEOUT):
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.socket.settimeout(BACKEND_TIMEOUT)
+        self.socket.settimeout(seconds)
         try:
             self.socket.connect(UNIX_SOCKET)
-            self.reader = self.socket.makefile('rb')
         except BaseException:
             self.socket.close()
             raise
 
-    def forward(self, message):
+    def forward(self, message, client=None, started=None):
         raw = json.dumps(message, separators=(',', ':'), allow_nan=False,
                          ensure_ascii=False).encode()
         if len(raw) > MAX_REQUEST:
             raise TransportError('request_too_large')
-        params = message.get('params')
-        name = params.get('name') if isinstance(params, dict) else None
-        self.socket.settimeout(DIAGNOSTIC_TIMEOUT if message.get('method') == 'tools/call' and
-                               isinstance(name, str) and name in DIAGNOSTIC_TOOLS else BACKEND_TIMEOUT)
+        ends = (time.monotonic() if started is None else started) + time_limit(message)
         # Exactly one write attempt. A response timeout is never replayed.
+        self.socket.settimeout(remaining(ends))
         self.socket.sendall(raw + b'\n')
         if 'id' not in message:
             return None
-        raw = self.reader.readline(MAX_RESPONSE + 1)
-        if len(raw) > MAX_RESPONSE or not raw.endswith(b'\n'):
-            raise TransportError('backend_response_unconfirmed')
+        raw = self.line(ends, client if may_abandon(message) else None)
         reply = json.loads(raw)
         if (not isinstance(reply, dict) or reply.get('jsonrpc') != '2.0' or
                 reply.get('id') != message['id'] or
@@ -113,8 +156,27 @@ class UnixSession:
             raise TransportError('backend_response_unconfirmed')
         return reply
 
+    def line(self, ends, client):
+        """One answer, until `ends`. It stops earlier when `client` aborts, so nobody else waits for it."""
+        raw = bytearray()
+        watch = select.poll()
+        watch.register(self.socket, select.POLLIN)
+        if client is not None:
+            watch.register(client, 0)  # Only errors and the full end of the connection.
+        while True:
+            ready = {number for number, _event in watch.poll(remaining(ends) * 1000)}
+            if self.socket.fileno() not in ready:
+                if ready:
+                    raise TransportError('client_left')
+                continue
+            part = self.socket.recv(65536)
+            raw += part
+            if not part or len(raw) > MAX_RESPONSE or b'\n' in part[:-1]:
+                raise TransportError('backend_response_unconfirmed')
+            if part.endswith(b'\n'):
+                return bytes(raw)
+
     def close(self):
-        self.reader.close()
         self.socket.close()
 
 
@@ -165,7 +227,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self):
         super().setup()
-        self.connection.settimeout(3)
+        self.started = time.monotonic()
+        self.rfile.close()
+        self.rfile = io.BufferedReader(WholeRequest(self.connection, self.started + PEER_TIMEOUT))
 
     def log_message(self, *_args):
         # Never emit URLs, auth headers, request data or backend output.
@@ -174,6 +238,8 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, status, data=None, sid=None):
         raw = b'' if data is None else json.dumps(data, separators=(',', ':'),
                                                  allow_nan=False).encode()
+        ends = time.monotonic() + PEER_TIMEOUT
+        self.connection.settimeout(PEER_TIMEOUT)
         self.send_response(status)
         if data is not None:
             self.send_header('Content-Type', 'application/json')
@@ -185,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Allow', 'POST, DELETE')
         self.end_headers()
         if raw:
+            self.connection.settimeout(remaining(ends))
             self.wfile.write(raw)
 
     def error(self, status, reason):
@@ -279,6 +346,13 @@ class Handler(BaseHTTPRequestHandler):
             if q['method'] == 'tools/call' and (not isinstance(name, str) or name not in EDGE_TOOLS):
                 self.error(403, 'tool_not_enabled_for_this_key')
                 return
+        if may_abandon(q) and gone(self.connection):
+            # A read that gave up while waiting in line: nothing is sent, and its session gives the place back.
+            # A complete action is always sent once.
+            sid = self.session_id()
+            if sid in self.server.sessions and self.server.sessions[sid][2] == self.scope:
+                self.server.drop(sid)
+            return
         created = q['method'] == 'initialize'
         if created:
             params = q.get('params')
@@ -292,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             sid = secrets.token_hex(32)
             try:
-                session = self.server.session_factory()
+                session = self.server.session_factory(remaining(self.started + BACKEND_TIMEOUT))
             except (OSError, ValueError, TransportError):
                 self.error(503, 'backend_unavailable')
                 return
@@ -303,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             session = self.server.sessions[sid][0]
         try:
-            result = session.forward(q)
+            result = session.forward(q, self.connection, self.started)
             if created and ('error' in result or result.get('result', {}).get('protocolVersion') != PROTOCOL):
                 self.server.drop(sid)
                 self.reply(400, result)

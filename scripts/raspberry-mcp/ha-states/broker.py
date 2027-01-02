@@ -123,7 +123,21 @@ EXPOSURE_LIB = '/usr/local/lib/raspberry-eva-exposure'
 LIGHTS_LIB = '/usr/local/lib/raspberry-ha-lights'
 # Exclusion reasons whose entity ids could reveal people, places or identifiers: counted, never listed.
 WITHHELD_REASONS = frozenset({'presence', 'personal_content', 'trip_content', 'physical_identifier',
-                              'network_identifier', 'duplicate_alias', 'invalid_entity_id'})
+                              'network_identifier', 'duplicate_alias', 'invalid_entity_id', 'private_name'})
+# Work computers: each field only leaves with a value foreseen here, so no name or free text can pass.
+WORK_COMPUTER = re.compile(r'sensor\.work_computer_[123]')
+# Any other id of that family could carry the name of a company. Refused here, whatever the installed rules say.
+PRIVATE_NAME = re.compile(r'[a-z_]+\.work_computer(?!_[123]$)|(?!sensor\.)[a-z_]+\.work_computer')
+WORK_COMPUTER_STATES = UNAVAILABLE + ('on', 'off', 'hibernating', 'not_answering', 'not_registered')
+WORK_COMPUTER_TIME = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z')
+WORK_COMPUTER_VALUES = {
+    **dict.fromkeys(('can_wake', 'plugged'), lambda v: type(v) is bool),
+    **dict.fromkeys(('last_seen_at', 'last_command_at'), lambda v: type(v) is str and bool(WORK_COMPUTER_TIME.fullmatch(v)) and stamp(v) is not None),
+    'battery': lambda v: type(v) in (int, float) and 0 <= v <= 100,
+    'screen': lambda v: v in ('on', 'off'),
+    'last_command': lambda v: v in ('wake', 'screen_on', 'screen_off', 'hibernate', 'poweroff'),
+    'result': lambda v: v in ('sent', 'not_sent', 'confirmed', 'not_confirmed', 'refused'),
+}
 NO_RECENT_REPORT = 86400
 CLOUD = frozenset({'icloud', 'kia_uvo', 'google', 'alexa_media', 'tuya', 'lg_thinq', 'onedrive', 'met', 'marketplace',
                    'anthropic', 'claude_code_chat', 'remote_calendar', 'moni_mobile', 'google_translate', 'mobile_app'})
@@ -251,6 +265,28 @@ def when(value):
     return value if type(value) is str and SAFE_TEXT.fullmatch(value) else None
 
 
+def public_policy(policy):
+    """The policy without private ids, and with the fixed label of each work computer."""
+    return dict(policy, entities={
+        entity_id: dict(rule, label='Computador de trabalho ' + entity_id[-1],
+                        attributes=[name for name in rule['attributes'] if name in WORK_COMPUTER_VALUES])
+        if WORK_COMPUTER.fullmatch(entity_id) else rule
+        for entity_id, rule in policy['entities'].items() if not PRIVATE_NAME.match(entity_id)})
+
+
+def work_computer_raw(entity_id, raw):
+    """The raw state of a work computer with every unforeseen value removed; any other entity passes unchanged."""
+    if type(raw) is not dict or not WORK_COMPUTER.fullmatch(entity_id):
+        return raw
+    attributes = raw.get('attributes') if type(raw.get('attributes')) is dict else {}
+    state = raw.get('state')
+    # Times leave rewritten from their value, never as the text that arrived.
+    times = {key: None if stamp(raw.get(key)) is None else utc(stamp(raw[key])) for key in ('last_changed', 'last_updated', 'last_reported')}
+    return dict(raw, **times, state=state if type(state) is str and state in WORK_COMPUTER_STATES else 'unknown',
+                attributes={name: utc(stamp(value)) if name in ('last_seen_at', 'last_command_at') else value for name, value in attributes.items()
+                            if type(value) in (str, bool, int, float) and WORK_COMPUTER_VALUES.get(name, lambda v: False)(value)})
+
+
 def stamp(value):
     if type(value) is not str:
         return None
@@ -355,7 +391,7 @@ class CoverageSources:
         with open(exposure + '/rules.json') as h:
             rules = json.load(h)
         with open(exposure + '/pinned.json') as h:
-            pinned = json.load(h)
+            pinned = json.load(h)['entities']
         control = _load_module('coverage_lights', lights + '/broker.py')
         with open(lights + '/policy.json') as h:
             lights_policy = json.load(h)
@@ -385,10 +421,23 @@ def coverage_view(args, policy, ha, now, zigbee, sources):
     live = {s['entity_id']: s for s in listing if type(s) is dict and type(s.get('entity_id')) is str}
     _, excluded = src['classify'](list(live.values()), src['rules'], src['pinned'], ENTITY, now)
     disabled = {e for e, entry in src['entries'].items() if entry.get('disabled_by') is not None and e not in live}
+    # Registry entries without a live state obey the same private-id rules.
+    _, offline = src['classify'](list(live.values()) + [{'entity_id': e} for e in src['entries'] if e not in live],
+                                 src['rules'], src['pinned'], ENTITY, now)
     ids = sorted(set(live) | {e for e, entry in src['entries'].items() if entry.get('disabled_by') is None} | disabled)
     deny = [(re.compile(d['pattern']), d['reason']) for d in src['rules'].get('deny_patterns', [])]
 
-    def private_disabled(entity_id, integration):
+    def private_name(entity_id):
+        return bool(PRIVATE_NAME.match(entity_id)) or entity_id not in src['pinned'] and any(
+            why == 'private_name' and pattern.search(entity_id.split('.', 1)[1]) for pattern, why in deny)
+
+    def private_offline(entity_id, integration):
+        if entity_id in src['pinned']:
+            return None
+        why = offline.get(entity_id)
+        return why if why in WITHHELD_REASONS else 'presence' if private_offline_rule(entity_id, integration) else None
+
+    def private_offline_rule(entity_id, integration):
         domain, object_id = entity_id.split('.', 1)
         return (src['rules'].get('excluded_domains', {}).get(domain) in WITHHELD_REASONS or integration in ('mobile_app', 'icloud')
                 or any(why in WITHHELD_REASONS and pattern.search(object_id) for pattern, why in deny))
@@ -408,15 +457,19 @@ def coverage_view(args, policy, ha, now, zigbee, sources):
     for entity_id in ids:
         domain = entity_id.split('.', 1)[0]
         entry = src['entries'].get(entity_id, {})
-        raw = live.get(entity_id)
+        raw = work_computer_raw(entity_id, live.get(entity_id))
         integration = integration_of(entry) if entry else 'not_in_registry'
         area = entry.get('area_id') or src['device_area'].get(entry.get('device_id'))
         reason = None
+        # An id known only from the registry must pass the private rules before any read path names it.
+        private = private_offline(entity_id, integration) if raw is None else None
         if entity_id in disabled:
             path = 'none'
-            reason = 'presence' if private_disabled(entity_id, integration) else 'disabled_in_home_assistant'
+            reason = private or 'disabled_in_home_assistant'
         elif entity_id in policy['entities']:
             path = 'ha_states_read'
+        elif private:
+            path, reason = 'none', private
         elif entity_id in bindings and entity_id not in ACTUATOR_DENIED:
             path = 'ha_states_read_by_exact_id'
         elif domain in src['generic'] and entity_id not in src['denied'] and not entity_id.endswith(src['denied_suffix']):
@@ -443,14 +496,15 @@ def coverage_view(args, policy, ha, now, zigbee, sources):
             status = 'no_recent_report'
         else:
             status = 'observed'
-        hidden = reason in WITHHELD_REASONS
+        # A private name stays hidden whatever the domain or the read path of the entity.
+        hidden = reason in WITHHELD_REASONS or private_name(entity_id)
         attributes = raw.get('attributes') if type(raw) is dict and type(raw.get('attributes')) is dict else {}
         device_class = attributes.get('device_class')
         row = {'entity_id': None if hidden else entity_id, 'domain': domain, 'integration': integration,
                'area': None if hidden or area not in src['area_ids'] else area,
                'function': device_class if not hidden and type(device_class) is str and DEVICE_CLASS.fullmatch(device_class) else domain,
                'dependencies': dependencies_of(integration), 'read_path': path, 'status': status, 'reason': reason,
-               'state': scalar(state) if path != 'none' and type(state) is str and len(state) <= 32 else None,
+               'state': scalar(state) if path != 'none' and not hidden and type(state) is str and len(state) <= 32 else None,
                'reported_at': None if hidden or reported_ts is None else reported,
                'report_age_seconds': None if hidden or reported_ts is None else max(0, round(now - reported_ts))}
         withheld += hidden
@@ -475,6 +529,8 @@ def actuator_registered(entity_id, zigbee):
     """None when registered; otherwise the static refusal reason."""
     if entity_id in ACTUATOR_DENIED:
         return 'zigbee_actuator_denied'
+    if PRIVATE_NAME.match(entity_id):
+        return 'entity_not_registered'
     try:
         bound = entity_id in zigbee.bindings()
     except Exception:
@@ -595,6 +651,7 @@ def row_from(entity_id, rule, raw, now):
     if type(raw) is not dict:
         row['collection_error'] = 'home_assistant_response_invalid'
         return row
+    raw = work_computer_raw(entity_id, raw)
     attributes = raw.get('attributes') if type(raw.get('attributes')) is dict else {}
     state = scalar(raw.get('state'))
     for key in ('last_changed', 'last_updated', 'last_reported'):
@@ -695,6 +752,9 @@ def utc(epoch):
 def history_value(raw, entity=None):
     if type(raw) is not str:
         return 'unknown', None
+    if WORK_COMPUTER.fullmatch(entity or ''):
+        return ((raw, None) if raw in ('unavailable', 'unknown') else ('observed', raw)
+                if raw in WORK_COMPUTER_STATES and raw not in UNAVAILABLE else ('withheld', None))
     if raw in METER_STATUS.get(entity, ()):
         return 'observed', raw
     if entity in METER_HISTORY and (re.fullmatch(r'\d{2}:\d{2}:\d{2}', raw) or (len(raw) <= 40 and 'T' in raw and stamp(raw) is not None)):
@@ -1028,6 +1088,7 @@ def location_evidence_view(ha, clock):
 def handle(request, policy, ha, clock=time.time, zigbee=None, sources=None):
     now = clock()
     zigbee = ZigbeeSources() if zigbee is None else zigbee
+    policy = public_policy(policy)
     base = {'source': 'fixed_home_assistant_state_broker', 'observed_at': now, 'automatic_retry': False,
             'coverage': ['live_home_assistant_rest_state', 'registered_entities_only', 'read_only_no_actuation',
                          'not_device_functional_proof']}
