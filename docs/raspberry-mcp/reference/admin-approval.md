@@ -391,6 +391,24 @@ alterar o resumo selado das minutas.
   para o novo escopo. Na regra geral, a equivalência de caminho é a adição isolada,
   sem scripts, de `/usr/local/lib/pc-install-<sha256>.json`. O sufixo pode
   mudar entre rodadas e continua no digest exato da candidata.
+- Na selagem, o controlador exige três negativas distintas. As únicas
+  exceções ao formato corrente são históricos legados identificados por
+  um vínculo previamente registrado entre entrega, autoria, identificadores
+  das revisões e hashes dos originais. Esse vínculo limita a importação
+  abaixo. Não abra uma quarta revisão. Os planos já selados e seus recibos
+  preservam o formato de leitura.
+- Para importar três minutas antigas de implantação sem `script_targets`,
+  conserve os três arquivos originais do esquema 1 com o marcador histórico,
+  os três pareceres negativos e os identificadores. O controlador usa essas
+  minutas somente como prova. Todas precisam ser de `deployment` e risco alto.
+  A segunda pode acrescentar um arquivo e a fase `precheck`. A terceira
+  conserva os arquivos e as fases da segunda. Use `review.correction` para
+  a versão final de esquema 3, com a mesma base da terceira, as quatro fases
+  e os alvos reais dos scripts. Cada alvo precisa estar nos arquivos da
+  versão final. Confira também o efeito nos serviços. Se algum efeito
+  exigir um alvo externo, pare e informe a incompatibilidade. Não invente
+  alvos ou pareceres. O coordenador do PC confere o vínculo com os originais
+  antes do envio. Mantenha a mesma entrega e encerre na terceira revisão.
 - A importação legada se aplica a um histórico existente de exatamente
   quatro negativas, com as quatro minutas originais do esquema 1 seladas e
   com o marcador exato acima. As duas primeiras minutas são evidência
@@ -504,16 +522,28 @@ criação, troca e remoção de arquivos e planos só com scripts, inclusive de
 serviço como Dotts e Duet. Um `apply` exige `check`, `rollback` e
 `script_targets` com caminhos exatos dos recursos de serviço. O aviso mostra
 também esses alvos. A travessia desses caminhos usa a conferência de
-diretórios sem seguir links e recusa um alvo existente que não seja arquivo
-regular com um único vínculo. O `precheck` roda somente depois do aceite
+diretórios sem seguir links. A regra geral exige que cada alvo existente
+seja arquivo regular com um único vínculo. O `precheck` roda somente depois do aceite
 autenticado e da conferência de vínculo, prazo, fila e base. Se falhar,
 a tentativa de instalação ainda não foi consumida.
 
-A via excepcional recusa alvos protegidos do Node-RED, registros de
-liberação conjunta e alterações de controles de aprovação fora da troca
-estrita do controlador descrita abaixo. Operações como permissões
-nativas e portões preservam seus controles. Os dois revisores do
-Node-RED continuam obrigatórios.
+O instalador da sonda de conexões declara quatro alvos específicos. Ele
+pode criar a pasta imediatamente acima de `probe.py` e `facts.py` em
+`/usr/local/lib` após o controlador conferir os diretórios existentes.
+Essa pasta deve estar ausente no início e após a reversão. Os dois
+programas instalados devem corresponder aos bytes do instalador e aos
+hashes do script de conferência selado. Mantenha os quatro alvos no plano. O controlador confere a identidade e
+as permissões da pasta das leituras usando o marcador da instalação.
+Também confere o próprio link do temporizador e a unidade declarada sem
+seguir o link. A troca do destino ou da identidade da pasta interrompe a
+operação. Esse contrato não autoriza outros scripts a criar diretórios
+intermediários ou usar links.
+
+A via geral recusa alvos protegidos do Node-RED e registros de liberação
+conjunta. Somente as operações específicas de sucessão do controlador
+e de migração de objeção assinada descritas neste guia podem mudar os
+controles correspondentes. Permissões nativas e portões preservam seus
+controles. Os dois revisores de fluxos continuam obrigatórios.
 
 Os scripts de serviço usam a unidade administrativa existente com limites de
 recursos. Nesta via, os caminhos dos controles ficam somente leitura para
@@ -535,6 +565,66 @@ e repetição. Se a volta falhar, a fila conserva apenas os recursos pendentes.
 Se um arquivo apresentar uma terceira imagem, inclusive depois de
 `applied`, a volta comum preserva essa imagem. Use a correção selada
 abaixo. O incidente mantém a reserva dos recursos afetados.
+
+### Migração de objeção assinada do Node-RED
+
+A operação nativa `signed-low-risk-objection-v1` atualiza o encaminhamento
+de objeções assinadas de baixo risco. Reserve o recurso `nodered` na fila
+administrativa com as revisões de fluxo paradas. Confira as versões do
+controlador, do cliente e dos módulos verificadores. O plano de acesso
+de alto risco exige as três minutas e pareceres negativos, a correção
+final e uma decisão autenticada no Home Assistant para esta migração.
+
+Em `nodered_migration`, declare `kind`, `unit_before_sha256` e
+`unit_after_sha256`. O controlador calcula as novas imagens de coordenação,
+receptor, seletor e política a partir dos arquivos protegidos instalados.
+Na unidade de serviço, muda só a referência da política. Declare a unidade
+em `script_targets`. Para cada fase em `precheck`, `apply`, `check` e
+`rollback`, anexe `nodered-<fase>.txt` com o nome da operação, um espaço,
+a fase e uma quebra de linha LF. Esses marcadores não contêm comandos.
+O controlador verifica os bytes das cinco imagens, guarda a base e usa
+somente sua implementação interna para instalar e voltar.
+
+Após recarregar a configuração do systemd, o coordenador autenticado
+consulta a política uma única vez pelo MCP autorizado em cada janela de
+observação. Confira a tentativa, a fase e o prazo no novo registro da
+janela. Quando existir o registro de socket correspondente, passe o JSON
+exato da resposta pela entrada padrão de
+`raspberry-admin-approval attest-mcp ID JANELA`. Use o nome do arquivo da
+janela sem a extensão. O controlador vincula o atestado à tentativa, à
+instância ativa, a uma conexão e à política esperada. Isso registra apenas
+uma observação. Confira o hash do atestado e o recibo.
+
+Se faltar prova ou houver concorrência, suspenda novos envios e consulte
+`status` e `receipt` pelo mesmo ID. Se precisar voltar e as imagens ainda
+forem reconhecidas, use `rollback ID` pela fila. A janela de volta exige
+observação e atestado próprios. Preserve qualquer imagem desconhecida e
+pare para conciliação. Não use a recuperação genérica nesta migração nem
+repita a aplicação original.
+
+O coordenador autenticado responde pela fidelidade da leitura. O MCP
+não assina a resposta. Preserve a janela exclusiva e confronte o hash
+da resposta com o comprovante de cada fase. Registre separadamente o
+controlador da tentativa e o de uma eventual reversão.
+
+Para um plano aplicado, inicie a volta dentro de 24 horas da tentativa.
+Se ela começou a tempo e foi interrompida, confira a marca de início,
+o estado da fila e os hashes. Retome a volta pelo mesmo ID com um
+observador de recuperação, mesmo se já houver resultado da aplicação.
+Aceite só uma nova janela de reversão dessa tentativa. Se a janela de
+24 horas terminou sem início ou houver uma terceira imagem, preserve
+as evidências e mantenha a fila suspensa. O controlador não oferece
+reparo automático nesse caso. Exija um procedimento específico de
+recuperação com nova decisão do proprietário antes de qualquer escrita.
+
+Esta operação não altera o grafo. A implantação
+de cada fluxo segue a [administração estruturada](nodered-administration.md).
+
+Antes de selar esta migração, confira a recuperação com um controlador
+compatível. Assim que o plano é selado, o controlador bloqueia a volta a
+uma versão incapaz de lê-lo, inclusive depois de expirar ou reverter o
+plano. A reversão da migração e a troca do controlador são operações
+separadas.
 
 ### Sucessão de arquivos aprovada
 
@@ -655,6 +745,31 @@ parecer favorável e aceite autenticado. Valida o único caminho autorizado,
 mantém conteúdo e titularidade, muda o modo de 0640 para 0440 e compara a
 política efetiva. O recibo registra o hash do controlador e a conferência da
 imagem final sem copiar o conteúdo da regra.
+
+### Unidades isoladas e chamadas negadas
+
+As fases isoladas do sucessor negam chamadas de rede com `SystemCallFilter`.
+Sem um erro definido, o systemd encerra o processo na primeira chamada negada.
+No ARM64 da casa, o Bash sonda `socket` e `getpeername` ao iniciar e morria
+com `SIGSYS` antes do `precheck`. O controlador com esse defeito não conseguia
+instalar a própria correção.
+
+O systemd aplica a pasta `raspberry-admin-approval-.service.d` a toda unidade
+com esse prefixo, inclusive as criadas por `systemd-run`. O arquivo
+`50-denied-call-errno.conf` define `SystemCallErrorNumber=EPERM`. As chamadas
+continuam negadas e passam a devolver erro. A lista negada fica no controlador.
+Sem filtro, a opção não tem efeito.
+
+O arquivo fica em `/etc/systemd/system/raspberry-admin-approval-.service.d/`,
+`0644 root:root`, e exige `systemctl daemon-reload`. Entra por um plano próprio
+de domínio `access` e risco alto. Mantenha-o instalado enquanto o controlador
+em uso ou o da janela de volta não definir o erro no próprio filtro. Para
+recuperar um controlador preso nesse ponto:
+
+1. Confirme no registro do kernel `sig=31` e a chamada negada.
+2. Instale o ajuste por um plano aprovado e confira a sondagem isolada.
+3. Abra uma reserva nova e peça outra decisão para o mesmo plano do sucessor.
+   Uma aprovação vencida não vale.
 
 ## Instalação
 

@@ -1,6 +1,7 @@
 import { nestedDiscovery } from "../affected-python.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -33,4 +34,14 @@ test("shared deployment queue preserves scope, order and receipts", () => {
     const run = python([], filename);
     assert.equal(run.status, 0, run.stderr);
   }
+});
+
+// Without this setting systemd kills Bash at its startup socket probe in the isolated phases.
+test("denied calls return an error in every approval unit", () => {
+  const unit = "raspberry-admin-approval-.service.d/50-denied-call-errno.conf";
+  const settings = readFileSync(`${folder}${unit}`, "utf8").split("\n").filter(line => line && !line.startsWith("#"));
+  assert.deepEqual(settings, ["[Service]", "SystemCallErrorNumber=EPERM"]);
+  const program = readFileSync(`${folder}admin_approval.py`, "utf8");
+  assert.match(program, /SystemCallFilter=~@network-io/);
+  assert.match(program, /raspberry-admin-approval-/);
 });

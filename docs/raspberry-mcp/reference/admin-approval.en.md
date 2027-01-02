@@ -390,6 +390,23 @@ while the sealed drafts retain their original summaries.
   new scope. The general path equivalence is a standalone file addition without
   scripts at `/usr/local/lib/pc-install-<sha256>.json`. Its suffix may
   change between rounds and remains part of the exact candidate digest.
+- When sealing, the controller requires three distinct objections. The
+  only exceptions to the current format are legacy histories bound in
+  advance to the delivery, author, review identifiers and original hashes.
+  This binding limits the imports below. Never open a fourth review.
+  Existing sealed plans and receipts keep their read format.
+- To import three earlier deployment drafts without `script_targets`,
+  keep the three original schema 1 files with the historical marker, all
+  three unfavourable reports and the original identifiers. The controller
+  treats those drafts only as evidence. All must use `deployment` and high
+  risk. The second may add one file and the `precheck` phase. The third
+  keeps the files and phases of the second. Use `review.correction` for
+  the final schema 3 version, with the third baseline, all four phases and
+  the actual script targets. Each target must be among the final files.
+  Also check service effects. If an effect requires an external target,
+  stop and report the incompatibility. Never invent targets or reviews.
+  The PC coordinator checks the binding to the originals before submission.
+  Keep the same delivery and stop at the third review.
 - Legacy import applies to an existing history of exactly four unfavourable
   reviews with all four original schema 1 drafts sealed and carrying the
   exact marker above. The first two drafts are inert evidence. In those
@@ -505,16 +522,28 @@ file creation, replacement and removal, and script-only plans, including
 service plans such as Dotts and Duet. An `apply` requires `check`, `rollback`
 and `script_targets` listing the exact service resource paths. The notice
 also shows those paths. The controller walks directories without following
-links and refuses an existing script target unless it is a regular file
-with one link. The `precheck` runs only after authenticated approval and
+links. The general rule requires each existing script target to be a
+regular file with one link. The `precheck` runs only after authenticated approval and
 checks of the binding, deadline, queue and baseline. A failed precheck leaves
 the installation attempt unspent.
 
-The exceptional route refuses protected Node-RED targets, joint-release
-records and approval-control changes outside the narrow controller
-replacement described below. Operations such as native permission
-changes and gates keep their controls. Both Node-RED reviewers remain
-mandatory.
+The connection probe installer declares four specific targets. It can
+create the missing immediate parent of `probe.py` and `facts.py` under
+`/usr/local/lib` after the controller checks the existing directory chain.
+That directory must be absent initially and after rollback. Both installed
+programs must match the installer bytes and the hashes in the sealed
+check script. Keep all four targets in the plan. The controller checks the identity and
+permissions of the readings directory against the installation marker.
+It checks the timer link itself and the declared unit without following
+the link. A changed destination or directory identity stops the operation.
+This contract gives other scripts no permission to create missing parents
+or use links.
+
+The general route refuses protected Node-RED targets and joint-release
+records. Only the specific controller succession and signed objection
+migration operations in this guide can change their respective controls.
+Native permissions and gates retain their controls. Both flow reviewers
+remain mandatory.
 
 Service scripts use the existing resource-capped administrative unit.
 Under this route the process sees control paths as read-only and loses mount,
@@ -535,6 +564,64 @@ A failed rollback keeps only the affected resources reserved. If a file
 has a third image, including after `applied`, ordinary rollback preserves
 that image. Use the sealed correction below. The incident keeps the
 affected resources reserved.
+
+### Node-RED signed objection migration
+
+The native `signed-low-risk-objection-v1` operation changes the routing of
+signed low-risk objections. Reserve the `nodered` resource in the administrative
+queue while flow reviews are idle. Check the controller, client and verifier
+module versions. The high-risk access plan requires the three drafts and
+unfavourable reviews, the final correction and one authenticated owner
+decision in Home Assistant for this migration.
+
+Set `kind`, `unit_before_sha256` and `unit_after_sha256` in
+`nodered_migration`. The controller derives the new coordination, receiver,
+selector and policy images from protected installed files. Only the policy
+reference changes in the service unit. Declare the unit in `script_targets`.
+For each of `precheck`, `apply`, `check` and `rollback`, attach
+`nodered-<phase>.txt` containing the operation name, one space, the phase
+and an LF newline. These markers contain no commands. The controller checks
+all five images byte for byte, backs up the baseline and uses only its
+internal implementation for installation and rollback.
+
+After the systemd configuration reload, the authenticated coordinator
+reads the policy once through the authorized MCP in each observation window.
+Check the attempt, phase and deadline in the new window record. When its
+matching socket record exists, send the exact JSON response on stdin to
+`raspberry-admin-approval attest-mcp ID WINDOW`. Use the window filename
+without the extension. The controller binds the attestation to the attempt,
+the active instance, one connection and the expected policy. This records
+an observation only. Check both the attestation digest and the receipt.
+
+For missing evidence or concurrent use, suspend new submissions and inspect
+`status` and `receipt` for the same ID. If recovery is necessary and the
+images are still recognized, use `rollback ID` through the queue. The
+rollback window needs its own observation and attestation. Preserve any
+unrecognized image and stop for reconciliation. Do not use generic recovery
+for this migration or repeat the original application.
+
+The authenticated coordinator is responsible for faithfully reporting
+the read. The MCP does not sign its response. Reserve the window for
+this operation and compare the response digest with each phase receipt.
+Record the attempt controller and any rollback controller separately.
+
+For an applied plan, start rollback within 24 hours of the attempt.
+If an on-time rollback stops, verify the start record, queue state and
+hashes. Resume rollback under the same ID with a recovery observer,
+even if the application already has a result. Accept only a fresh rollback
+window for that attempt. If the 24 hours elapsed before rollback started
+or a third image is present, preserve the evidence and keep submissions
+suspended. The controller provides no automatic repair in that case.
+Require a specific recovery procedure and a new owner decision before
+any write.
+
+This operation leaves the graph unchanged. Deploy each flow through
+[structured administration](nodered-administration.en.md).
+
+Before sealing this migration, verify recovery with a compatible controller.
+Once the migration plan is sealed, the controller blocks a return to a
+version that cannot read it, including after expiry or reversal. Reverting
+the migration and downgrading its controller are separate operations.
 
 ### Approved file succession
 
@@ -654,6 +741,31 @@ a favourable review and authenticated approval. It validates the single
 authorised path, preserves content and ownership, changes mode from 0640
 to 0440 and compares the effective policy. The receipt records the controller
 hash and afterimage check without copying the rule contents.
+
+### Isolated units and denied calls
+
+The successor's isolated phases deny network calls with `SystemCallFilter`.
+Without a defined error, systemd kills the process at its first denied call.
+On the house's ARM64 host, Bash probes `socket` and `getpeername` at startup
+and died with `SIGSYS` before `precheck`. A controller with this defect could
+not install its own fix.
+
+systemd applies the `raspberry-admin-approval-.service.d` folder to every unit
+with that prefix, including those created by `systemd-run`. The file
+`50-denied-call-errno.conf` sets `SystemCallErrorNumber=EPERM`. The calls stay
+denied and now return an error. The denied list stays in the controller.
+Without a filter the setting has no effect.
+
+The file lives in `/etc/systemd/system/raspberry-admin-approval-.service.d/`,
+`0644 root:root`, and needs `systemctl daemon-reload`. It enters through its
+own high-risk plan in the `access` domain. Keep it installed while the active
+controller, or the one in the rollback window, does not set the error in its
+own filter. To recover a controller stuck at this point:
+
+1. Confirm `sig=31` and the denied call in the kernel log.
+2. Install the setting through an approved plan and check the isolated probe.
+3. Open a new reservation and request another decision for the same successor
+   plan. An expired approval is not valid.
 
 ## Installation
 

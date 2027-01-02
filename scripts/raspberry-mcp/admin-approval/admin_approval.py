@@ -12,12 +12,14 @@ import base64
 import contextlib
 import ctypes
 import fcntl
+import grp
 import hashlib
 import hmac
 import json
 import math
 import os
 from pathlib import Path
+import pwd
 import re
 import secrets
 import shutil
@@ -56,6 +58,15 @@ REFUSED = re.compile(r'(^|/)(\.git|\.storage|\.cloud|\.ssh|\.local-secrets|\.loc
                      r'[^/]*\.lock|[^/]*\.db[^/]*)(/|$)|/bindings/private(/|$)')
 CONTROL = re.compile(r'raspberry-nodered-(admin|owner)|raspberry-admin-approval|aprovar-nodered')
 NODERED_DOSSIER = Path('/usr/local/sbin/raspberry-nodered-dossier')
+NODERED_RECEIVER = Path('/usr/local/lib/raspberry-nodered-review/pc/receive.py')
+NODERED_TEMPLATE = Path('/etc/systemd/system/raspberry-nodered-admin@.service')
+NODERED_MIGRATION = 'signed-low-risk-objection-v1'
+NODERED_MCP_PROOF_V1 = 'nodered-mcp-attestation-v1'
+NODERED_MCP_PROOF = 'nodered-mcp-attestation-v2'
+NODERED_OBSERVE_SECONDS = 16
+NODERED_SOCKET = 'raspberry-nodered-admin.socket'
+NODERED_INSTANCE = re.compile(r'raspberry-nodered-admin@[0-9]+-[0-9]+-[0-9]+\.service')
+NODERED_CGROUPS = Path('/sys/fs/cgroup')
 NODERED_SELECTION_CONTROL = re.compile(
     r'^/(?:usr/local/lib|usr/local/sbin|etc/systemd/system)/'
     r'(?:raspberry-nodered-(?:admin|owner|review|dossier|runtime-metadata)'
@@ -418,6 +429,579 @@ def validate_operation(plan):
          and all(type(n) is int for n in before[1:] + after[1:]), 'operation_refused')
 
 
+# Versioned literal edits. Inputs are installed Root-owned images, never plan data.
+NODERED_OBJECTION_EDITS = {
+    'coordination': (
+        (b'\n'
+         b"OWNER_SOCKET = '/run/raspberry-nodered-owner.sock'\n",
+         b'\n'
+         b'def owner_request_level(level, review):\n'
+         b'    """Select the existing owner protocol from the local risk and sealed review."""\n'
+         b"    effects = review.get('effect_review')\n"
+         b"    if level == 'low':\n"
+         b"        need(effects == {'device_tests': [], 'startup_effects': [], 'sensitive_effects': []},\n"
+         b"             'exact_effect_review_required')\n"
+         b'        # The verifier derives this field from signed objections. Use the\n'
+         b'        # single-decision protocol while keeping the underlying risk low.\n'
+         b"        return 'medium' if 'owner_arbitration' in review else None\n"
+         b"    exact(effects, ('device_tests', 'startup_effects', 'sensitive_effects'), 'exact_effect_review_required')\n"
+         b"    need(all(type(v) is list and len(v) <= 128 for v in effects.values()) and not effects['device_tests'],\n"
+         b"         'device_testing_not_in_administration_scope')\n"
+         b"    if effects['sensitive_effects'] or effects['startup_effects'] or review.get('notification_only') is not True:\n"
+         b"        return 'high'\n"
+         b'    return level\n'
+         b'\n'
+         b'\n'
+         b"OWNER_SOCKET = '/run/raspberry-nodered-owner.sock'\n",),
+        (b"        level = local_risk(plan, profile, reviewed_notice=review.get('notification_only'))\n"
+         b"        if level == 'low':\n"
+         b'            # Exact prior consent is in the protected policy. No client assertion of safety.\n'
+         b"            need(review.get('effect_review') == {'device_tests': [], 'startup_effects': [], 'sensitive_effects': []}, 'exact_effect_review_required')\n"
+         b'            if binding is not None:\n',
+         b"        level = local_risk(plan, profile, reviewed_notice=review.get('notification_only'))\n"
+         b'        request_level = owner_request_level(level, review)\n'
+         b'        if request_level is None:\n'
+         b'            # Exact prior consent is in the protected policy. No client assertion of safety.\n'
+         b'            if binding is not None:\n',),
+        (b"                    'expires_at': expiry}\n"
+         b"        effects = review.get('effect_review')\n"
+         b"        exact(effects, ('device_tests', 'startup_effects', 'sensitive_effects'), 'exact_effect_review_required')\n"
+         b"        need(all(type(v) is list and len(v) <= 128 for v in effects.values()) and not effects['device_tests'],\n"
+         b"             'device_testing_not_in_administration_scope')\n"
+         b"        if effects['sensitive_effects'] or effects['startup_effects'] or review.get('notification_only') is not True:\n"
+         b"            level = 'high'\n"
+         b"        summary = review.get('owner_summary')\n",
+         b"                    'expires_at': expiry}\n"
+         b"        effects = review['effect_review']\n"
+         b"        summary = review.get('owner_summary')\n",),
+        (b"                 for v in summary.values()), 'owner_summary_required')\n"
+         b"        request = {'operation_id': operation_id, 'level': level, 'summary': summary,\n"
+         b"                   'issued_at': review['observed_at'], 'expires_at': expiry - 90,\n"
+         b"                   'binding_sha256': digest([bound, review, proof, self.root_policy_sha256, owner_identities()])}\n"
+         b"        if level == 'high':\n"
+         b"            request['confirmation'] = 'single_v1'\n",
+         b"                 for v in summary.values()), 'owner_summary_required')\n"
+         b"        request = {'operation_id': operation_id, 'level': request_level, 'summary': summary,\n"
+         b"                   'issued_at': review['observed_at'], 'expires_at': expiry - 90,\n"
+         b"                   'binding_sha256': digest([bound, review, proof, self.root_policy_sha256, owner_identities()])}\n"
+         b"        if request_level == 'high':\n"
+         b"            request['confirmation'] = 'single_v1'\n",),
+        (b"                need(sealed_json(target) == record, 'owner_response_invalid')\n"
+         b"        result = {'risk_level': level, 'decision': decision, 'expires_at': expiry,\n"
+         b"                  'respond_before': request['expires_at']}\n",
+         b"                need(sealed_json(target) == record, 'owner_response_invalid')\n"
+         b"        result = {'risk_level': request_level, 'decision': decision, 'expires_at': expiry,\n"
+         b"                  'respond_before': request['expires_at']}\n",),
+        (b"            if effects['sensitive_effects']:\n"
+         b"                need(level == 'high' and audit.get('steps') == owner_approval_steps(request)\n"
+         b"                     and audit.get('request_sha256') == digest(request)\n",
+         b"            if effects['sensitive_effects']:\n"
+         b"                need(request_level == 'high' and audit.get('steps') == owner_approval_steps(request)\n"
+         b"                     and audit.get('request_sha256') == digest(request)\n",),
+        (b'            value = self._review(binding)\n'
+         b'            self.check_effect_review(binding, value)\n',
+         b'            value = self._review(binding)\n'
+         b"            need('owner_arbitration' not in value, 'owner_confirmation_missing')\n"
+         b'            self.check_effect_review(binding, value)\n',),
+    ),
+    'receiver': (
+        (b'    finally:os.close(fd)\n'
+         b'def needs_owner(m,p,co,mod):\n'
+         b'    # An objection may proceed only where the coordinator asks the owner: once\n'
+         b'    # for medium, twice for high. The summary always counts the objections. It never\n'
+         b'    # asks about a pre-authorized (low) plan.\n'
+         b"    level=mod.local_risk(p,mod.owner_profile(co.engine_policy),reviewed_notice=m['notification_only'])\n"
+         b"    need(level in ('medium','high'))\n"
+         b'def close(op,ch,co):\n',
+         b'    finally:os.close(fd)\n'
+         b'def require_owner_route(m,p,co,mod,review):\n'
+         b"    level=mod.local_risk(p,mod.owner_profile(co.engine_policy),reviewed_notice=m['notification_only'])\n"
+         b"    need(mod.owner_request_level(level,review) in ('medium','high'))\n"
+         b'def close(op,ch,co):\n',),
+        (b'    _,actual=r.inspect(key,op);need(r.raw(actual)==r.raw(p))\n'
+         b"    if 'owner_arbitration' in e['reviewFields']:needs_owner(m,p,co,mod)\n"
+         b'    now=time.time();r.window(p,now)\n',
+         b'    _,actual=r.inspect(key,op);need(r.raw(actual)==r.raw(p))\n'
+         b"    if 'owner_arbitration' in e['reviewFields']:require_owner_route(m,p,co,mod,e['reviewFields'])\n"
+         b'    now=time.time();r.window(p,now)\n',),
+    ),
+    'selector': (
+        (b"validate it here exactly as in a round; both signed verdicts and the owner's answer\n"
+         b'are still required for the flow, except the comment-only edits the policy already\n'
+         b'preauthorizes. WHO names the AI that acted, since the account is shared. Without an archive, an already installed dossier\n'
+         b'is selected again. Nothing installed is ever replaced or removed.\n'
+         b'"""\n',
+         b"validate it here exactly as in a round; both signed verdicts and the owner's answer\n"
+         b'are still required for the flow, except edits without objections that the policy\n'
+         b'already preauthorizes. WHO names the AI that acted, since the account is shared.\n'
+         b'Without an archive, an already installed dossier is selected again. Nothing\n'
+         b'installed is ever replaced or removed.\n'
+         b'"""\n',),
+        (b'    profile = mod.owner_profile(co.engine_policy)\n'
+         b"    level = mod.local_risk(plan, profile, reviewed_notice=admission['notification_only'])\n"
+         b"    effects = admission['effect_review']\n"
+         b"    if effects['startup_effects'] or effects['sensitive_effects'] or admission['notification_only'] is not True:\n"
+         b"        level = 'high'\n"
+         b'    request = {\n',
+         b'    profile = mod.owner_profile(co.engine_policy)\n'
+         b"    risk = mod.local_risk(plan, profile, reviewed_notice=admission['notification_only'])\n"
+         b'    level = mod.owner_request_level(risk, admission)\n'
+         b'    request = {\n',),
+    ),
+}
+
+
+def nodered_migration_files():
+    return {'policy': (ADMIN / 'policy.json', 0o600), 'coordination': (ADMIN / 'coordination.py', 0o644),
+            'receiver': (NODERED_RECEIVER, 0o600), 'selector': (NODERED_DOSSIER, 0o755)}
+
+
+def nodered_phase(phase):
+    return f'{NODERED_MIGRATION} {phase}\n'.encode()
+
+
+def validate_nodered_migration_shape(plan, *, history=False):
+    expected = {str(path): (path.name, mode) for path, mode in nodered_migration_files().values()}
+    need(plan['domain'] == 'access' and plan['risk'] == 'high' and len(plan['files']) == len(expected)
+         and {item['path'] for item in plan['files']} == expected.keys()
+         and plan.get('script_targets') == [str(NODERED_TEMPLATE)]
+         and set(plan['scripts']) == {PRECHECK, *SCRIPTS}, 'nodered_migration_scope')
+    for item in plan['files']:
+        name, mode = expected[item['path']]
+        need(item['source'] == name and item['before'] is not None and item['after'] is not None
+             and item['before'][1:] == item['after'][1:] == [mode, 0, 0], 'nodered_migration_scope')
+    if history:
+        need('nodered_migration' not in plan, 'nodered_migration_scope')
+        return
+    spec = plan['nodered_migration']
+    exact(spec, ('kind', 'unit_before_sha256', 'unit_after_sha256'), 'nodered_migration_scope')
+    need(spec['kind'] == NODERED_MIGRATION and valid_id(spec['unit_before_sha256'], SHA)
+         and valid_id(spec['unit_after_sha256'], SHA) and spec['unit_before_sha256'] != spec['unit_after_sha256'],
+         'nodered_migration_scope')
+    for name, reference in plan['scripts'].items():
+        need(reference == {'source': f'nodered-{name}.txt', 'sha256': sha(nodered_phase(name))},
+             'nodered_migration_phase')
+
+
+def nodered_migration_images(before):
+    """Derive the entire allowed successor from the trusted before images."""
+    need(set(before) == {*nodered_migration_files(), 'unit'}, 'nodered_migration_image')
+    result = {}
+    for role, edits in NODERED_OBJECTION_EDITS.items():
+        body = before[role]
+        for old, new in edits:
+            need(body.count(old) == 1 and new not in body, 'nodered_migration_source_changed')
+            body = body.replace(old, new, 1)
+        try:
+            # Compile only. Never run either a package image or a generated image here.
+            compile(body, role, 'exec', dont_inherit=True)
+        except (SyntaxError, ValueError, RecursionError):
+            raise ValueError('nodered_migration_source_changed') from None
+        result[role] = body
+
+    pin = sha(before['coordination'])
+    new_pin = sha(result['coordination'])
+    policy = decode_json(before['policy'])
+    need(type(policy) is dict and type(policy.get('engine')) is dict and type(policy.get('sources')) is dict
+         and policy['sources'].get('coordination.py') == pin, 'nodered_migration_policy')
+    match = rb'("coordination\.py"\s*:\s*")' + pin.encode() + rb'(")'
+    body, count = re.subn(match, lambda m: m[1] + new_pin.encode() + m[2], before['policy'])
+    expected = {**policy, 'sources': {**policy['sources'], 'coordination.py': new_pin}}
+    need(count == 1 and decode_json(body) == expected, 'nodered_migration_policy')
+    result['policy'] = body
+
+    old_policy, new_policy = sha(before['policy']).encode(), sha(body).encode()
+    command = f'/usr/bin/python3 -I -S -B {ADMIN / "bootstrap.py"} '.encode()
+    unit = before['unit']
+    start = b'ExecStart=' + command + old_policy
+    need([line for line in unit.splitlines() if re.match(rb'\s*ExecStart\s*=', line)] == [start]
+         and unit.count(old_policy) == 1, 'nodered_migration_unit')
+    result['unit'] = unit.replace(old_policy, new_policy, 1)
+    return result
+
+
+def nodered_root_image(path, mode):
+    body = c.checked_read(path, mode, maximum=1048576)
+    with parent(path) as directory:
+        actual, info = read_regular(path.name, maximum=1048576, folder=directory)
+        need(actual == body and (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (0, 0, mode),
+             'nodered_migration_image')
+    return actual
+
+
+def nodered_migration_proof(base, plan, *, backup=False):
+    entries = {item['path']: (i, item) for i, item in enumerate(plan['files'])}
+    before = {}
+    for role, (path, mode) in nodered_migration_files().items():
+        index, item = entries[str(path)]
+        before[role] = (backup_body(base, index, item['before']) if backup else nodered_root_image(path, mode))
+        need(sha(before[role]) == item['before'][0], 'nodered_migration_baseline')
+    spec = plan['nodered_migration']
+    before['unit'] = (read_regular(base / 'backup' / 'nodered-unit')[0] if backup
+                      else nodered_root_image(NODERED_TEMPLATE, 0o644))
+    need(sha(before['unit']) == spec['unit_before_sha256'], 'nodered_migration_unit')
+    after = nodered_migration_images(before)
+    need(sha(after['unit']) == spec['unit_after_sha256'], 'nodered_migration_unit')
+    for role, (path, _) in nodered_migration_files().items():
+        _, item = entries[str(path)]
+        need(after[role] == sealed(base, item['source'], item['after'][0]), 'nodered_migration_image')
+    return before, after
+
+
+def nodered_systemctl(*args, timeout=4):
+    result = subprocess.run(['/usr/bin/systemctl', '--no-pager', '--no-ask-password', *args],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            text=True, timeout=timeout, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}, check=True)
+    return result.stdout
+
+
+def nodered_properties(unit, *keys, deadline=None):
+    timeout = 4 if deadline is None else min(4, deadline - time.monotonic())
+    need(timeout > 0, 'nodered_observation_missing')
+    rows = nodered_systemctl('show', '--all', '--property=' + ','.join(keys), '--', unit,
+                            timeout=timeout).splitlines()
+    parts = [row.split('=', 1) for row in rows]
+    need(all(len(pair) == 2 for pair in parts) and len(parts) == len(keys)
+         and {pair[0] for pair in parts} == set(keys), 'nodered_manager_unconfirmed')
+    return dict(parts)
+
+
+def nodered_socket_state():
+    record = nodered_properties(NODERED_SOCKET, 'Id', 'LoadState', 'ActiveState', 'SubState', 'Accept', 'Listen',
+                                'NeedDaemonReload', 'DropInPaths', 'ActiveEnterTimestampMonotonic',
+                                'NConnections', 'NAccepted')
+    expected = {'Id': NODERED_SOCKET, 'LoadState': 'loaded', 'ActiveState': 'active', 'SubState': 'listening',
+                'Accept': 'yes',
+                'Listen': '/run/raspberry-mcp/nodered-admin.sock (Stream)', 'NeedDaemonReload': 'no', 'DropInPaths': ''}
+    need(all(record[key] == value for key, value in expected.items()) and all(
+        re.fullmatch(r'[0-9]{1,20}', record[key]) for key in
+        ('NConnections', 'NAccepted', 'ActiveEnterTimestampMonotonic')), 'nodered_socket_unconfirmed')
+    return tuple(int(record[key]) for key in ('ActiveEnterTimestampMonotonic', 'NConnections', 'NAccepted'))
+
+
+def nodered_instance_folder():
+    unit = NODERED_TEMPLATE.name.replace('@.', '@policy-observation.', 1)
+    record = nodered_properties(unit, 'Slice')
+    name = record['Slice']
+    need(re.fullmatch(r'system-raspberry(?:[a-z0-9-]|\\x[0-9a-f]{2})*\.slice', name),
+         'nodered_instance_unconfirmed')
+    top = NODERED_CGROUPS / 'system.slice' / name
+    need((NODERED_CGROUPS / 'cgroup.controllers').is_file(), 'nodered_cgroup_unconfirmed')
+    return top
+
+
+def nodered_instances(folder):
+    return {path.name for path in folder.glob('raspberry-nodered-admin@*.service')}
+
+
+def nodered_transition_socket(previous=None):
+    state = nodered_socket_state()
+    need(previous is None or state == previous, 'nodered_transition_concurrent')
+    need(state[0] > 0 and state[1] == 0, 'nodered_socket_busy')
+    return state
+
+
+def nodered_process_start(proc, members, group):
+    # Linux proc stat field 22 is the process start time. The comm field
+    # can contain spaces and closing parentheses, so split at its last ')'.
+    head, close, tail = (proc / 'stat').read_bytes().rpartition(b')')
+    fields = tail.split()
+    need(close and head.startswith(proc.name.encode() + b' (') and len(fields) > 19
+         and re.fullmatch(rb'[1-9][0-9]*', fields[19]) and fields[0] not in (b'Z', b'X')
+         and (proc / 'cgroup').read_text().splitlines() == ['0::' + group]
+         and proc.name in members.read_text().splitlines(), 'nodered_instance_unconfirmed')
+    return fields[19]
+
+
+def nodered_instance_image(name, folder, pin, *, deadline=None):
+    need(NODERED_INSTANCE.fullmatch(name), 'nodered_instance_unconfirmed')
+    keys = ('Id', 'MainPID', 'InvocationID', 'ControlGroup', 'ExecStart',
+            'NeedDaemonReload', 'FragmentPath', 'DropInPaths', 'ActiveState')
+    value = nodered_properties(name, *keys, deadline=deadline)
+    group = '/' + str((folder / name).relative_to(NODERED_CGROUPS))
+    argv = ['/usr/bin/python3', '-I', '-S', '-B', str(ADMIN / 'bootstrap.py'), pin]
+    if value['MainPID'] == '0' and value['ActiveState'] == 'activating':
+        return None
+    need(value['Id'] == name and value['ControlGroup'] == group and valid_id(value['InvocationID'])
+         and re.fullmatch(r'[1-9][0-9]{0,9}', value['MainPID']) and value['ActiveState'] in ('activating', 'active')
+         and value['NeedDaemonReload'] == 'no' and value['DropInPaths'] == ''
+         and value['FragmentPath'] == str(NODERED_TEMPLATE)
+         and [command.strip() for command in re.findall(r'argv\[\]=([^;]+);', value['ExecStart'])] == [' '.join(argv)],
+         'nodered_instance_unconfirmed')
+    proc = PROC / value['MainPID']
+    members = folder / name / 'cgroup.procs'
+    start = nodered_process_start(proc, members, group)
+    end = min(time.monotonic() + 0.30, deadline if deadline is not None else float('inf'))
+    expected = b'\0'.join(word.encode() for word in argv) + b'\0'
+    while True:
+        need(nodered_process_start(proc, members, group) == start, 'nodered_instance_unconfirmed')
+        actual = (proc / 'cmdline').read_bytes()
+        left = end - time.monotonic()
+        need(left > 0, 'nodered_instance_unconfirmed')
+        if actual == expected:
+            break
+        # systemd can publish the PID before the child enters exec.
+        time.sleep(min(0.005, left))
+    confirmed = nodered_properties(name, *keys, deadline=deadline)
+    need(confirmed['ActiveState'] in ('activating', 'active')
+         and all(confirmed[key] == value[key] for key in keys if key != 'ActiveState')
+         and nodered_process_start(proc, members, group) == start
+         and (proc / 'cmdline').read_bytes() == expected
+         and nodered_process_start(proc, members, group) == start
+         and (deadline is None or time.monotonic() < deadline), 'nodered_instance_unconfirmed')
+    return {'unit': name, 'invocation_id': value['InvocationID'], 'pid': int(value['MainPID'])}
+
+
+def nodered_policy_response_fields(engine):
+    standing = engine.get('standing_maintenance_authorized') is True
+    return {'standing_maintenance_authorized': standing, 'standing_maintenance_active': standing,
+            'owner_confirmation_enabled': 'owner_confirmation_v1' in engine, 'expires_at': engine.get('expires_at')}
+
+
+def nodered_observe(base, phase, pin, engine, boot):
+    folder = nodered_instance_folder()
+    need(not nodered_instances(folder), 'nodered_socket_busy')
+    nodered_transition_socket(boot)
+    now = time.time()
+    attempt = operation_record(base, 'attempt')
+    need(attempt is not None, 'nodered_attempt_missing')
+    prefix = f'nodered-observe-{phase}-{secrets.token_hex(8)}'
+    window = {'phase': phase, 'attempt_sha256': digest(attempt), 'policy_sha256': pin,
+              'engine_policy_sha256': digest(engine), 'policy_response': nodered_policy_response_fields(engine),
+              'proof': NODERED_MCP_PROOF, 'program_sha256': LOADED_PROGRAM_SHA256,
+              'issued_at': now, 'expires_at': now + NODERED_OBSERVE_SECONDS, 'accepted_before': boot[2]}
+    end = time.monotonic() + NODERED_OBSERVE_SECONDS
+    record_operation(base, prefix, window)
+    try:
+        nodered_watch_window(base, folder, prefix, window, boot, end)
+    finally:
+        record_operation(base, prefix + '-closed', {'at': time.time()})
+    return prefix
+
+
+def nodered_watch_window(base, folder, prefix, window, boot, end):
+    pin = window['policy_sha256']
+    observed = None
+    while time.monotonic() < end:
+        active = nodered_instances(folder)
+        need(len(active) <= 1, 'nodered_observation_concurrent')
+        if observed is None and active:
+            observed = nodered_instance_image(next(iter(active)), folder, pin, deadline=end)
+        elif observed is not None:
+            need(not active or active == {observed['unit']}, 'nodered_observation_concurrent')
+        if not active:
+            stamp, connections, accepted = nodered_socket_state()
+            need(stamp == boot[0] and accepted in (boot[2], boot[2] + 1), 'nodered_observation_concurrent')
+            if observed is not None and connections == 0 and accepted == boot[2] + 1:
+                need(not (PROC / str(observed['pid'])).exists(), 'nodered_instance_still_running')
+                need(sha(nodered_root_image(ADMIN / 'policy.json', 0o600)) == pin, 'nodered_migration_policy')
+                need(not nodered_instances(folder) and nodered_socket_state() == (stamp, 0, accepted),
+                     'nodered_observation_concurrent')
+                seen = time.time()
+                need(window['issued_at'] <= seen < window['expires_at'] and time.monotonic() < end,
+                     'nodered_observation_missing')
+                socket_proof = {**observed, 'accepted_after': accepted, 'socket_started': stamp, 'observed_at': seen}
+                record_operation(base, prefix + '-socket', socket_proof)
+                while time.monotonic() < end and time.time() < window['expires_at']:
+                    need(not nodered_instances(folder) and nodered_socket_state() == (stamp, 0, accepted),
+                         'nodered_observation_concurrent')
+                    attestation = operation_record(base, prefix + '-mcp')
+                    if attestation is not None:
+                        nodered_check_attestation(attestation, window, socket_proof, base.name, prefix)
+                        need(time.monotonic() < end and time.time() < window['expires_at'],
+                             'nodered_mcp_attestation_missing')
+                        record_operation(base, prefix + '-complete', {**window, **socket_proof,
+                                                                     'mcp_sha256': digest(attestation)})
+                        return
+                    time.sleep(0.03)
+                raise ValueError('nodered_mcp_attestation_missing')
+        time.sleep(0.015)
+    raise ValueError('nodered_observation_missing')
+
+
+def nodered_coordinator_uid():
+    # The privileged entry point trusts the authenticated sudo invocation,
+    # not a service's Root UID on its own. The kernel audit UID is optional.
+    need(os.getuid() == os.geteuid() == 0, 'root_required')
+    uid, gid, user = (os.environ.get(key, '') for key in ('SUDO_UID', 'SUDO_GID', 'SUDO_USER'))
+    error = 'nodered_coordinator_login_required'
+    need(re.fullmatch(r'[1-9][0-9]{0,9}', uid) and re.fullmatch(r'0|[1-9][0-9]{0,9}', gid)
+         and int(uid) < 2**32 - 1 and int(gid) < 2**32 - 1 and user, error)
+    try:
+        account = pwd.getpwnam(user)
+    except (KeyError, OSError, ValueError):
+        raise ValueError(error) from None
+    need(account.pw_name == user and (account.pw_uid, account.pw_gid) == (int(uid), int(gid)), error)
+    try:
+        audit_uid = (PROC / 'self/loginuid').read_text().strip()
+    except FileNotFoundError:
+        audit_uid = '4294967295'
+    except OSError:
+        raise ValueError(error) from None
+    need(audit_uid in (uid, '4294967295'), error)
+    return int(uid)
+
+
+def nodered_checked_mcp_response(response, window, socket_observed_at):
+    expected = {'source': 'sealed_nodered_administration_policy', 'age_seconds': 0, 'collection_error': None,
+                'host': 'raspberry', 'client_neutral': True, 'policy_sha256': window['engine_policy_sha256'],
+                'configured': True, 'activation_confirmed': True, 'revoked': False, 'execution_blocker': None,
+                'policy_permission_active': True, 'interface_confirmations_required': True,
+                'household_device_testing_authorized': False, 'fresh_native_preflight_required': True,
+                'policy_is_not_effect_admission': True, 'allowed_tools': ['nodered_admin_' + tool for tool in
+                    ('read', 'prepare', 'validate', 'preflight', 'apply', 'status', 'verify', 'rollback', 'revoke')],
+                **window['policy_response']}
+    if window['proof'] == NODERED_MCP_PROOF:
+        expected.update(authority_revocation_record_present=False,
+                        revoked_semantics='explicit_authority_revocation_record_only')
+    exact(response, (*expected, 'observed_at'), 'nodered_mcp_response_invalid')
+    need(all(type(response[key]) is type(value) and response[key] == value for key, value in expected.items())
+         and finite_time(response['observed_at'])
+         and window['issued_at'] <= response['observed_at'] <= socket_observed_at
+         and (response['expires_at'] is None or (finite_time(response['expires_at'])
+                                               and response['expires_at'] > response['observed_at'])),
+         'nodered_mcp_response_invalid')
+    return {**expected, 'observed_at': response['observed_at']}
+
+
+def nodered_check_attestation(record, window, socket_proof, plan_id, name):
+    exact(record, ('plan_id', 'window', 'window_sha256', 'socket_sha256', 'uid', 'at', 'response',
+                   'response_sha256'), 'nodered_mcp_attestation_invalid')
+    proof = window['proof']
+    need(record['plan_id'] == plan_id and record['window'] == name and record['window_sha256'] == digest(window)
+         and record['socket_sha256'] == digest(socket_proof) and proof in (NODERED_MCP_PROOF_V1, NODERED_MCP_PROOF)
+         and type(record['uid']) is int and (0 if proof == NODERED_MCP_PROOF_V1 else 1) <= record['uid'] < 2**32 - 1
+         and finite_time(record['at']) and socket_proof['observed_at'] <= record['at'] < window['expires_at'],
+         'nodered_mcp_attestation_invalid')
+    response = nodered_checked_mcp_response(record['response'], window, socket_proof['observed_at'])
+    need(record['response_sha256'] == digest(response), 'nodered_mcp_response_invalid')
+
+
+def nodered_wait_socket_proof(base, name, expires_at):
+    end = time.monotonic() + max(0, expires_at - time.time())
+    while time.monotonic() < end and time.time() < expires_at:
+        need(not os.path.lexists(base / (name + '-closed.json')), 'nodered_mcp_window_invalid')
+        socket_proof = operation_record(base, name + '-socket')
+        if socket_proof is not None:
+            return socket_proof
+        time.sleep(0.03)
+    raise ValueError('nodered_mcp_socket_proof_pending')
+
+
+def nodered_attest_mcp(plan_id, name, body):
+    uid = nodered_coordinator_uid()
+    match = re.fullmatch(r'nodered-observe-(apply|rollback)-[0-9a-f]{16}', name)
+    need(match and len(body) <= 8192, 'nodered_mcp_window_invalid')
+    base, plan = load(plan_id)
+    need('nodered_migration' in plan, 'nodered_mcp_window_invalid')
+    check_program_unchanged(plan)
+    window = operation_record(base, name)
+    attempt = read_attempt(base)
+    now = time.time()
+    need(window is not None and window['proof'] == NODERED_MCP_PROOF and window['phase'] == match[1]
+         and window['attempt_sha256'] == digest(attempt)
+         and window.get('program_sha256', attempt['program_sha256']) == LOADED_PROGRAM_SHA256
+         and (match[1] == 'rollback' or attempt['program_sha256'] == LOADED_PROGRAM_SHA256)
+         and window['issued_at'] <= now < window['expires_at']
+         and not os.path.lexists(base / (name + '-complete.json'))
+         and not os.path.lexists(base / (name + '-closed.json')), 'nodered_mcp_window_invalid')
+    # No administrative lock here: the observer holds it. The write is
+    # exclusive to this window and cannot create an approval or an attempt.
+    response = nodered_checked_mcp_response(decode_json(body), window, now)
+    socket_proof = nodered_wait_socket_proof(base, name, window['expires_at'])
+    record = {'plan_id': plan_id, 'window': name, 'window_sha256': digest(window),
+              'socket_sha256': digest(socket_proof), 'uid': uid, 'at': time.time(), 'response': response,
+              'response_sha256': digest(response)}
+    nodered_check_attestation(record, window, socket_proof, plan_id, name)
+    need(not os.path.lexists(base / (name + '-closed.json')) and time.time() < window['expires_at'],
+         'nodered_mcp_window_invalid')
+    try:
+        record_operation(base, name + '-mcp', record)
+    except FileExistsError:
+        raise ValueError('nodered_mcp_attestation_exists') from None
+    return raw({'window': name, 'response_sha256': record['response_sha256']}).decode()
+
+
+def nodered_manager_pin(pin):
+    unit = NODERED_TEMPLATE.name.replace('@.', '@policy-observation.', 1)
+    record = nodered_properties(unit, 'LoadState', 'ExecStart', 'NeedDaemonReload', 'FragmentPath', 'DropInPaths')
+    argv = f'/usr/bin/python3 -I -S -B {ADMIN / "bootstrap.py"} {pin}'
+    commands = [command.strip() for command in re.findall(r'argv\[\]=([^;]+);', record.pop('ExecStart'))]
+    need(commands == [argv] and record == {'LoadState': 'loaded', 'NeedDaemonReload': 'no',
+                                         'FragmentPath': str(NODERED_TEMPLATE), 'DropInPaths': ''},
+         'nodered_manager_unconfirmed')
+
+
+def nodered_quiet():
+    journal = c.Journal(c.JOURNAL)
+    need(not journal.uncertain_operations(), 'nodered_dispatch_unreconciled')
+    now = time.time()
+    for envelope in REQUESTS.glob('*.json'):
+        # General administrative requests share the channel. Only the flow
+        # operations live in the Node-RED journal.
+        operation = envelope.stem
+        if not valid_id(operation) or not os.path.lexists(c.JOURNAL / operation):
+            continue
+        plan = journal.read(operation, 'plan.json')
+        need(type(plan) is dict and finite_time(plan.get('expires_at'))
+             and (plan['expires_at'] <= now or journal.read(operation, 'receipt.json') is not None),
+             'nodered_owner_plan_still_live')
+    need(nodered_socket_state()[1] == 0 and not nodered_instances(nodered_instance_folder()), 'nodered_socket_busy')
+
+
+def nodered_verify_phase(images):
+    for role, (path, mode) in nodered_migration_files().items():
+        need(nodered_root_image(path, mode) == images[role], 'nodered_migration_image')
+    need(nodered_root_image(NODERED_TEMPLATE, 0o644) == images['unit'], 'nodered_migration_unit')
+    coordinator = c.RootCoordinator()
+    pin = sha(images['policy'])
+    need(coordinator.root_policy_sha256 == pin and coordinator.execution_blocker() is None,
+         'nodered_execution_blocked')
+    locks = coordinator.document['shared_locks']
+    for name, identity in locks.items():
+        info = os.lstat(name)
+        need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and not info.st_mode & 0o002
+             and identity == [info.st_dev, info.st_ino, info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)],
+             'nodered_migration_lock')
+    return pin
+
+
+def nodered_precheck(base, plan):
+    paths = [str(path) for path, _ in nodered_migration_files().values()] + [str(NODERED_TEMPLATE)]
+    need(not mounted(paths), 'nodered_migration_mount')
+    before, after = nodered_migration_proof(base, plan)
+    nodered_quiet()
+    nodered_manager_pin(nodered_verify_phase(before))
+    check_dossier_rounds(base, plan)
+    return before, after
+
+
+def nodered_reload_and_observe(base, phase, images, boot):
+    pin = nodered_verify_phase(images)
+    nodered_transition_socket(boot)
+    nodered_systemctl('daemon-reload')
+    nodered_manager_pin(pin)
+    window = nodered_observe(base, phase, pin, decode_json(images['policy'])['engine'], boot)
+    nodered_verify_phase(images)
+    nodered_manager_pin(pin)
+    return window
+
+
+def nodered_swap_unit(before, after):
+    def image(body):
+        return [sha(body), 0o644, 0, 0]
+    disk = nodered_root_image(NODERED_TEMPLATE, 0o644)
+    need(disk in (before, after), 'nodered_migration_unit')
+    if disk != after:
+        place(NODERED_TEMPLATE, after, image(after), image(before))
+    clear(NODERED_TEMPLATE, (image(before), image(after)))
+
+
+def nodered_owner_accepted(request, now):
+    audit = {}
+    return c.read_owner_decision(request, responder(), now, audit=audit) == 'approved' and audit.get('channel') == 'ha'
+
+
 def exceptional(plan):
     return plan.get('schema') == EXCEPTION_SCHEMA
 
@@ -474,9 +1058,13 @@ def overlaps_targets(one, two):
     return any(a == b or a in b.parents or b in a.parents for a in map(Path, one) for b in map(Path, two))
 
 
-def validate_exception_scope(plan, *, draft=False, legacy_early_draft=False):
-    need((draft or plan['risk'] == 'high') and ('apply' not in plan['scripts'] or 'script_targets' in plan),
-         'exception_scope_refused')
+def validate_exception_scope(plan, *, draft=False, legacy_early_draft=False, migration_history=False,
+                             deployment_history=False):
+    need((draft or plan['risk'] == 'high') and (deployment_history or 'apply' not in plan['scripts']
+         or 'script_targets' in plan), 'exception_scope_refused')
+    if migration_history or 'nodered_migration' in plan:
+        validate_nodered_migration_shape(plan, history=migration_history)
+        return
     if not legacy_early_draft and controller_successor(plan):
         return
     paths = declared_targets(plan)
@@ -561,12 +1149,12 @@ def validate_exception_review(plan):
         previous = digest(round_)
 
 
-def validate(plan, *, draft=False, legacy_early_draft=False):
+def validate(plan, *, draft=False, legacy_early_draft=False, migration_history=False, deployment_history=False):
     need(type(plan) is dict and type(plan.get('schema')) is int and plan['schema'] in (1, 2, EXCEPTION_SCHEMA),
          'plan_refused')
     exception = exceptional(plan)
     need(not draft or exception, 'exception_scope_refused')
-    need(not legacy_early_draft or draft, 'exception_scope_refused')
+    need(not (legacy_early_draft or migration_history or deployment_history) or draft, 'exception_scope_refused')
     gate_plan = plan['schema'] == 2
     fields = ('schema', 'domain', 'risk', 'reason', 'baseline', 'summary', 'files', 'scripts')
     if not draft:
@@ -577,6 +1165,8 @@ def validate(plan, *, draft=False, legacy_early_draft=False):
     elif not exception:
         extra += tuple(key for key in ('script_targets', 'rollback_flow_sha256', 'operation', 'recovery')
                        if key in plan and (not gate_plan or key == 'operation'))
+    if exception and not draft and 'nodered_migration' in plan:
+        extra += ('nodered_migration',)
     exact(plan, fields + extra)
     if 'operation' in plan:
         validate_operation(plan)
@@ -640,10 +1230,15 @@ def validate(plan, *, draft=False, legacy_early_draft=False):
              and 'check' in scripts and not {'operation', 'rollback_flow_sha256'} & plan.keys(), 'recovery_scope')
         validate_exception_scope(plan)
     if exception:
-        validate_exception_scope(plan, draft=draft, legacy_early_draft=legacy_early_draft)
+        validate_exception_scope(plan, draft=draft, legacy_early_draft=legacy_early_draft,
+                                 migration_history=migration_history, deployment_history=deployment_history)
         if draft:
             return plan
         validate_exception_review(plan)
+        if 'nodered_migration' in plan:
+            review = plan['review']
+            need(len(review['rounds']) == 3 and 'correction' in review
+                 and all(r['draft'] is not None for r in review['rounds']), 'nodered_migration_history')
     # The transport takes one line of up to 4096 bytes.
     need(len(raw(notice(plan))) <= 3400, 'summary_refused')
     return plan
@@ -662,8 +1257,107 @@ def sealed(folder, name, expected):
     return body
 
 
-def check_exception_sources(folder, plan):
+def validate_legacy_deployment_round(previous, current, index):
+    phases = {*SCRIPTS, PRECHECK}
+    need(bool(current['files']) and (set(current['scripts']) == phases
+         or (index == 0 and set(current['scripts']) == set(SCRIPTS))), 'exception_scope_changed')
+    if previous is None:
+        return
+    old = {item['path']: item['before'] for item in previous['files']}
+    new = {item['path']: item['before'] for item in current['files']}
+    need(old.keys() <= new.keys() and all(new[path] == entry for path, entry in old.items())
+         and len(new) - len(old) <= (1 if index == 1 else 0),
+         'exception_scope_changed')
+
+
+def marked_legacy_originals(originals):
+    return all(type(draft) is dict and type(draft.get('schema')) is int
+               and draft['schema'] == 1 and draft.get('review') == LEGACY_DRAFT_REVIEW for draft in originals)
+
+
+def legacy_deployment_history(originals):
+    return len(originals) == 3 and marked_legacy_originals(originals) and all(
+        draft.get('domain') == 'deployment' and draft.get('risk') == 'high' and 'script_targets' not in draft
+        and type(draft.get('scripts')) is dict and 'apply' in draft['scripts'] for draft in originals)
+
+
+# These are domain-separated hashes of aggregate commitments, not the
+# commitments or any of the identifiers used to calculate them.
+LEGACY_THREE_PINS = frozenset({'9a4b930f404338257f18e2d9cd3341c26b827781656d6530992ae4affbe38dcc'})
+LEGACY_FOUR_PINS = frozenset({
+    'abe071533451953d0eb1d386041a4760ebfb3d063c57a4c7822de86a2043567f',
+    'bc1c28b7b43123036d25c0cd4c8d5a1ff6e9fbf016c014fea3e510f2c7ec2d7a',
+    'f51ab36dfa00162d3f7f7789703aef0e76ad07d929e1926f2a2cd7918895ff70',
+    'd0a07c77de2345567d46b4fb46cc40311626494cfefc89904c4144f0d70eeaff',
+    '2335028bb4a1c2b6e29e35ab8e13c9120b6f15ab4c0662a3fbd52f5996b49596',
+    '5630d9fb53e2c9699ce2dda03942bff775552a416839100ea0380a50545ee3b5',
+})
+NODERED_MIGRATION_HISTORY_PIN = '0088b730687b39ba4581298a64aeb4de96372d8322fc20153f336f4aaf5d83b5'
+NODERED_MIGRATION_PREDECESSOR_PIN = '69e42c4c75e99165772d534f060dc9e39980cec351e77451200bc2f3a35d1762'
+NODERED_MIGRATION_IMAGE_PINS = {
+    'coordination': 'f4cb6810fbbd4c9d0049495739afb74d604cfc54967da05b24b6bc2a30dd5b62',
+    'policy': 'b38bf56294611d9df2a855532df7b7de22fb33bac579aed87ee9934496b62a2a',
+    'receiver': 'c3980cf2608e1f42553c886b1e89c6e58e09b5b06f71f0666e4f33b605c8d5c6',
+    'selector': '11640aefaece383bf94d5eefb63519d52c329172c7325fd05988f9483cf2cbfb',
+    'unit': 'd91366070783bb46f2fa87becdcb1dbbb21cb924b04be91e7dd83e9559d3c658',
+}
+
+
+def legacy_history_pin(review, domain):
+    rows = [[r['reviewer_id'], r['review_id'], r['draft']['sha256'], r['sha256']] for r in review['rounds']]
+    commitment = digest([domain, review['delivery_id'], review['author_id'], rows])
+    return sha(('casa-admin-legacy-history-v1:' + commitment).encode())
+
+
+def check_legacy_deployment_targets(reviewed, plan):
+    previous = {item['path']: item for item in reviewed['files']}
+    current = {item['path']: item for item in plan['files']}
+    for path in plan['script_targets']:
+        if path == '/usr/local/sbin/raspberry-ha-config':
+            need(all(item[key] is not None and item[key][1:] == [0o755, 0, 0]
+                     for item in (previous[path], current[path]) for key in ('before', 'after')),
+                 'exception_legacy_target_refused')
+            continue
+        image = current[path]['after'] or current[path]['before']
+        need(path.rpartition('.')[2].lower() in ('yaml', 'yml', 'json', 'jinja', 'jinja2', 'toml', 'ini', 'conf')
+             and image is not None and not image[1] & 0o111, 'exception_legacy_target_refused')
+
+
+def nodered_admission_pin(kind, value):
+    return digest(['casa-admin-native-migration-v1', kind, value])
+
+
+def check_nodered_migration_admission(plan):
+    validate_nodered_migration_shape(plan)
     review = plan['review']
+    rounds = review['rounds']
+    history = digest([review['delivery_id'], review['author_id'], rounds])
+    need(len(rounds) == 3 and 'correction' in review and all(r['draft'] is not None for r in rounds)
+         and nodered_admission_pin('history', history) == NODERED_MIGRATION_HISTORY_PIN, 'nodered_migration_history')
+    check_program_unchanged(plan)
+    reason = plan['reason']
+    controllers = {}
+    for label in ('controller-effective', 'controller-history'):
+        value = re.search(r'(?<![A-Za-z0-9_-])' + label + r'=([a-f0-9]{64})(?![a-f0-9])', reason)
+        need(value is not None and reason.count(label + '=') == 1, 'nodered_migration_preconditions')
+        controllers[label] = value[1]
+    need(controllers['controller-effective'] == LOADED_PROGRAM_SHA256
+         and nodered_admission_pin('predecessor', controllers['controller-history']) == NODERED_MIGRATION_PREDECESSOR_PIN,
+         'nodered_migration_preconditions')
+    entries = {item['path']: item for item in plan['files']}
+    for role, (path, mode) in nodered_migration_files().items():
+        item = entries[str(path)]
+        image = [str(path), item['source'], mode, item['before'][0], item['after'][0]]
+        need(nodered_admission_pin('image', image) == NODERED_MIGRATION_IMAGE_PINS[role], 'nodered_migration_image')
+    spec = plan['nodered_migration']
+    unit = [str(NODERED_TEMPLATE), NODERED_TEMPLATE.name.replace('@.', '-template.', 1), 0o644,
+            spec['unit_before_sha256'], spec['unit_after_sha256']]
+    need(nodered_admission_pin('image', unit) == NODERED_MIGRATION_IMAGE_PINS['unit'], 'nodered_migration_unit')
+
+
+def check_exception_sources(folder, plan, *, admitting=False):
+    review = plan['review']
+    migration = 'nodered_migration' in plan
     drafts = {(r['draft']['source'], r['draft']['sha256']) for r in review['rounds'] if r['draft'] is not None}
     uses = list(sources(plan))
     for round_ in review['rounds']:
@@ -683,19 +1377,41 @@ def check_exception_sources(folder, plan):
         need(len(body) <= 262144, 'exception_review_refused')
         originals.append(decode_json(body))
 
-    legacy_import = len(originals) == 4 and all(
-        type(draft) is dict and type(draft.get('schema')) is int
-        and draft['schema'] == 1 and draft.get('review') == LEGACY_DRAFT_REVIEW for draft in originals)
+    legacy_import = len(originals) == 4 and marked_legacy_originals(originals)
+    deployment_history = legacy_deployment_history(originals)
+    if admitting:
+        need(len(originals) in (3, 4), 'exception_review_limit')
+        if len(originals) == 4:
+            need(all(r['draft'] is not None for r in review['rounds'])
+                 and legacy_history_pin(review, 'casa-pc-legacy-fourth-v2') in LEGACY_FOUR_PINS,
+                 'exception_legacy_history_unconfirmed')
+        if deployment_history:
+            need(legacy_history_pin(review, 'casa-pc-legacy-three-v1') in LEGACY_THREE_PINS,
+                 'exception_legacy_history_unconfirmed')
+    if probe_installation(plan):
+        need(legacy_import, 'exception_scope_refused')
+        check_probe_unit_sources(folder, plan)
+        if admitting:
+            probe_program_hashes(folder, plan)
     if legacy_import:
         need(not controller_successor(plan), 'exception_scope_refused')
+    if deployment_history:
+        files = {item['path'] for item in plan['files']}
+        targets = set(plan.get('script_targets', ()))
+        need(plan['domain'] == 'deployment' and plan['risk'] == 'high' and not migration
+             and 'correction' in review and set(plan['scripts']) == {*SCRIPTS, PRECHECK}
+             and targets and targets <= files, 'exception_correction_scope')
     previous = None
     for index, (round_, draft) in enumerate(zip(review['rounds'], originals)):
         if type(draft) is dict and type(draft.get('schema')) is int and draft['schema'] == 1:
             need('review' in draft and draft['review'] in (None, LEGACY_DRAFT_REVIEW), 'exception_review_refused')
             draft = {**exception_draft(draft), 'schema': EXCEPTION_SCHEMA}
-        validate(draft, draft=True, legacy_early_draft=legacy_import and index < 2)
+        validate(draft, draft=True, legacy_early_draft=legacy_import and index < 2, migration_history=migration,
+                 deployment_history=deployment_history)
         need(candidate_sha256(review, draft) == round_['candidate_sha256'], 'exception_candidate_changed')
-        if previous is not None:
+        if deployment_history:
+            validate_legacy_deployment_round(previous, draft, index)
+        elif previous is not None:
             if legacy_import and index == 1:
                 # The first two sealed drafts are evidence, not admissible candidates.
                 need(previous['domain'] == draft['domain'], 'exception_scope_changed')
@@ -712,7 +1428,21 @@ def check_exception_sources(folder, plan):
                 need(same_or_narrower_scope(draft, previous), 'exception_scope_changed')
         previous = draft
     if 'correction' in review:
+        if deployment_history:
+            # Compare the declared targets with the last reviewed file scope.
+            # The sealed original and its projection remain untouched.
+            previous = {**previous, 'script_targets': [item['path'] for item in previous['files']]}
         validate_correction_scope(previous, plan)
+        if admitting and deployment_history:
+            check_legacy_deployment_targets(previous, plan)
+    if migration:
+        for phase, ref in plan['scripts'].items():
+            need(sealed(folder, ref['source'], ref['sha256']) == nodered_phase(phase), 'nodered_migration_phase')
+        if admitting:
+            # Shape validation fixes the four phase filenames. The seal
+            # also runs the live derivation against these same image pins.
+            check_nodered_migration_admission(plan)
+        return
     self_update = controller_successor(plan)
     if self_update:
         item, = plan['files']
@@ -890,7 +1620,9 @@ def seal_plan(folder, plan):
             else:
                 write_new(path, body)
         if exceptional(plan):
-            check_exception_sources(temp, plan)
+            check_exception_sources(temp, plan, admitting=True)
+        if 'nodered_migration' in plan:
+            nodered_migration_proof(temp, plan)
         if prior:
             write_new(temp / 'supersedes.json', raw(prior) + b'\n')
         if driver is not None:
@@ -956,7 +1688,185 @@ def untouched(plan):
     need('apply' in plan['scripts'] or not mounted([i['path'] for i in plan['files']]), 'container_mount_needs_script')
 
 
-def check_exception_script_targets(plan):
+PROBE_HOME = Path('/usr/local/lib/raspberry-mcp-probe')
+PROBE_UNIT_DIR = Path('/etc/systemd/system')
+PROBE_ACCOUNT = 'raspberry-mcp-probe'
+
+
+def probe_installation(plan):
+    timer = PROBE_UNIT_DIR / 'raspberry-mcp-probe.timer'
+    status = HOUSE / 'homeassistant/.mcp-connections'
+    agenda = PROBE_UNIT_DIR / 'timers.target.wants' / timer.name
+    units = {str(timer), str(PROBE_UNIT_DIR / 'raspberry-mcp-probe.service'),
+             str(PROBE_UNIT_DIR / 'raspberry-mcp-probe-facts.service')}
+    files = {item['path']: item for item in plan['files']}
+    review = plan.get('review', {})
+    if (not exceptional(plan) or plan['domain'] != 'diagnostics' or plan['risk'] != 'high'
+            or review.get('verdict') != 'objected' or len(review.get('rounds', ())) != 4
+            or not all(r.get('draft') is not None for r in review['rounds'])
+            or set(plan['scripts']) != {PRECHECK, *SCRIPTS}
+            or set(plan.get('script_targets', ())) != {str(PROBE_HOME / 'probe.py'), str(PROBE_HOME / 'facts.py'),
+                                                     str(status), str(agenda)}
+            or files.keys() != units | {str(PROBE_HOME.parent / 'raspberry-throttling/collect.py'),
+                                        str(HOUSE / 'scripts/storage_unused_report.py'),
+                                        str(HOUSE / 'scripts/storage-maintenance.sh'), str(HOUSE / '.gitignore')}
+            or any(files[path]['before'] is not None or files[path]['after'] is None
+                   or files[path]['after'][1:] != [0o644, 0, 0] or files[path]['source'] != Path(path).name
+                   for path in units)):
+        return None
+    return status, agenda, files[str(timer)]
+
+
+def check_probe_unit_sources(folder, plan):
+    entries = {item['source']: item for item in plan['files']}
+
+    def directives(name, prefix):
+        body = sealed(folder, name, entries[name]['after'][0])
+        return [line.strip() for line in body.splitlines() if line.strip().startswith(prefix)]
+
+    for service, program in (('raspberry-mcp-probe.service', 'probe.py'),
+                             ('raspberry-mcp-probe-facts.service', 'facts.py')):
+        start = f'ExecStart=/usr/bin/python3 -I -S -B {PROBE_HOME / program}'.encode()
+        need(directives(service, b'Exec') == [start], 'script_target_scope_invalid')
+    timer = 'raspberry-mcp-probe.timer'
+    need(directives(timer, b'WantedBy=') == [b'WantedBy=timers.target']
+         and directives(timer, b'Unit=') in ([], [b'Unit=raspberry-mcp-probe.service']),
+         'script_target_scope_invalid')
+
+
+def probe_program_hashes(folder, plan):
+    def body(phase):
+        reference = plan['scripts'][phase]
+        return sealed(folder, reference['source'], reference['sha256'])
+
+    checks = re.findall(rb"^sha256sum --check --quiet - <<'SUMS'\n(.*?)^SUMS$", body('check'), re.M | re.S)
+    need(len(checks) == 1, 'probe_program_unconfirmed')
+    expected = {}
+    for row in checks[0].splitlines():
+        match = re.fullmatch(rb'([a-f0-9]{64})  ' + re.escape(str(PROBE_HOME).encode()) + rb'/(probe|facts)\.py', row)
+        need(match and match[2] not in expected, 'probe_program_unconfirmed')
+        expected[match[2]] = match[1].decode()
+    need(expected.keys() == {b'probe', b'facts'}, 'probe_program_unconfirmed')
+    apply_body = body('apply')
+    for name, pin in expected.items():
+        tag = name.upper() + b'_SOURCE_END'
+        source = re.findall(rb'^cat > "\$LIB/' + name + rb"\.py" + rb'" <<\'' + tag + rb"'\n(.*?)^" + tag + rb'$',
+                            apply_body, re.M | re.S)
+        need(len(source) == 1 and sha(source[0]) == pin, 'probe_program_unconfirmed')
+    return {name.decode() + '.py': pin for name, pin in expected.items()}
+
+
+@contextlib.contextmanager
+def probe_root_directory(path, *, allow_missing_leaf=False):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open('/', flags)
+    try:
+        for index, component in enumerate(path.parts):
+            if index:
+                try:
+                    child = os.open(component, flags, dir_fd=fd)
+                except FileNotFoundError:
+                    need(allow_missing_leaf and index == len(path.parts) - 1, 'script_target_scope_invalid')
+                    yield None
+                    return
+                os.close(fd)
+                fd = child
+            info = os.fstat(fd)
+            need(info.st_uid == info.st_gid == 0 and not info.st_mode & 0o022, 'script_target_scope_invalid')
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def probe_target_info(folder, name):
+    try:
+        return os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+
+
+def check_probe_status(parent_fd, status, info, probe_fd):
+    need(probe_fd is not None and stat.S_ISDIR(info.st_mode), 'script_target_scope_invalid')
+    marker, mark = read_regular('status-folder', maximum=64, folder=probe_fd)
+    need(mark.st_uid == mark.st_gid == 0 and stat.S_IMODE(mark.st_mode) in (0o600, 0o644)
+         and marker == f'{info.st_dev}:{info.st_ino}\n'.encode(), 'script_target_scope_invalid')
+    account = pwd.getpwnam(PROBE_ACCOUNT)
+    group = grp.getgrnam(PROBE_ACCOUNT)
+    need(account.pw_uid > 0 and group.gr_gid > 0 and account.pw_gid == group.gr_gid,
+         'script_target_scope_invalid')
+    fd = os.open(status.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    try:
+        opened = os.fstat(fd)
+        current = probe_target_info(parent_fd, status.name)
+        need(current is not None and os.path.samestat(opened, info) and os.path.samestat(opened, current)
+             and (opened.st_uid, opened.st_gid, stat.S_IMODE(opened.st_mode)) == (account.pw_uid, group.gr_gid, 0o750),
+             'script_target_scope_invalid')
+    finally:
+        os.close(fd)
+
+
+def check_probe_targets(plan, stage, witness, base):
+    status, agenda, timer = probe_installation(plan)
+    absent = stage in ('before', 'restored')
+    complete = stage == 'installed'
+    try:
+        with probe_root_directory(PROBE_HOME, allow_missing_leaf=True) as lib:
+            need(lib is not None or not complete, 'script_target_scope_invalid')
+            need(not absent or lib is None, 'script_target_scope_invalid')
+            staging = None
+            if lib is not None:
+                allowed = {'probe.py', 'facts.py', 'status-folder'}
+                if not complete:
+                    allowed.add('status')  # Staging directory of the reviewed atomic publication.
+                need(set(os.listdir(lib)) <= allowed, 'script_target_scope_invalid')
+                staging = probe_target_info(lib, 'status')
+                need(staging is None or (stat.S_ISDIR(staging.st_mode) and stat.S_IMODE(staging.st_mode) == 0o750),
+                     'script_target_scope_invalid')
+                pins = probe_program_hashes(base, plan)
+                for name in ('probe.py', 'facts.py'):
+                    info = probe_target_info(lib, name)
+                    need((info is None and not complete) or (info is not None and not absent
+                         and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                         and (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (0, 0, 0o644)),
+                         'script_target_scope_invalid')
+                    if info is not None:
+                        body, opened = read_regular(name, folder=lib)
+                        need(os.path.samestat(opened, info)
+                             and (opened.st_uid, opened.st_gid, stat.S_IMODE(opened.st_mode)) == (0, 0, 0o644)
+                             and sha(body) == pins[name], 'probe_program_unconfirmed')
+            with parent(status) as folder:
+                info = probe_target_info(folder, status.name)
+                need((info is not None or not complete) and (info is None or not absent), 'script_target_scope_invalid')
+                if info is not None:
+                    need(staging is None, 'script_target_scope_invalid')
+                    check_probe_status(folder, status, info, lib)
+
+        with probe_root_directory(agenda.parent) as folder:
+            info = probe_target_info(folder, agenda.name)
+            if info is None:
+                need(not complete, 'script_target_scope_invalid')
+                return None
+            need(not absent and stat.S_ISLNK(info.st_mode) and info.st_uid == info.st_gid == 0 and info.st_nlink == 1,
+                 'script_target_scope_invalid')
+            link = os.readlink(agenda.name, dir_fd=folder)
+            need(link in (timer['path'], '../' + agenda.name), 'script_target_scope_invalid')
+            current = [info.st_dev, info.st_ino, info.st_ctime_ns, link]
+            need(witness is None or current == witness, 'script_target_scope_invalid')
+            with probe_root_directory(PROBE_UNIT_DIR) as units:
+                image = entry_at(units, agenda.name)
+                need(image == timer['after'] or (stage == 'rollback' and witness == current and image is None),
+                     'script_target_scope_invalid')
+            final = probe_target_info(folder, agenda.name)
+            need(final is not None and [final.st_dev, final.st_ino, final.st_ctime_ns] == current[:3],
+                 'script_target_scope_invalid')
+            return current
+    except (KeyError, OSError):
+        raise ValueError('script_target_scope_invalid') from None
+
+
+def check_exception_script_targets(plan, *, stage='before', witness=None, base=None):
+    if probe_installation(plan):
+        return check_probe_targets(plan, stage, witness, base if base is not None else STATE / digest(plan)[:32])
     for name in plan.get('script_targets', ()):
         path = target(name)
         with parent(path) as directory:
@@ -1143,10 +2053,16 @@ def check_exception_requests(base, plan):
 
 def check_request_preconditions(base, plan):
     untouched(plan)
-    check_dossier_rounds(base, plan)
+    if probe_installation(plan):
+        probe_program_hashes(base, plan)
+    if 'nodered_migration' not in plan:
+        check_dossier_rounds(base, plan)
     check_rollback_flow(plan)
     check_release_children(base, plan)
     check_program_unchanged(plan)
+    if 'nodered_migration' in plan:
+        with house_lock(time.time() + 10):
+            nodered_precheck(base, plan)
     if overlaps_targets(declared_targets(plan), authorizer_targets()):
         with house_lock(time.time() + 10):
             check_controller_transition(base, plan)
@@ -1243,7 +2159,7 @@ def check_dossier_rounds(base, plan):
         source = c.checked_read(NODERED_DOSSIER, 0o755)
         exec(compile(source, str(NODERED_DOSSIER), 'exec'), selector)
         try:
-            selector['check_administrative_rounds'](authenticated_rounds_only=True)
+            selector['check_administrative_rounds'](authenticated_rounds_only='nodered_migration' not in plan)
         except selector['DossierBusy'] as blocked:
             reason = str(blocked)
             if 'retry_after' in blocked.details:
@@ -1303,6 +2219,11 @@ def dossier_selection_conflict():
 def ready(base, plan, deadline):
     """Nothing is spent yet: give a passing condition a moment, never past the window."""
     check_rollback_flow(plan)
+    if probe_installation(plan):
+        probe_program_hashes(base, plan)
+    if 'nodered_migration' in plan:
+        nodered_precheck(base, plan)
+        return
     if PRECHECK not in plan['scripts']:
         return
     limit = min(time.time() + PRECHECK_RETRY, deadline)
@@ -1377,6 +2298,7 @@ def execute(base, name, path):
 
 
 def script(base, plan, name):
+    need('nodered_migration' not in plan, 'nodered_migration_native_phase')
     if name in plan['scripts']:
         item = plan['scripts'][name]
         body = sealed(base, item['source'], item['sha256'])
@@ -1388,17 +2310,27 @@ def script(base, plan, name):
             need(file_image(plan, target) == image, 'controller_image_changed')
             return
         protected = exceptional(plan) or 'recovery' in plan
+        probe = probe_installation(plan) if exceptional(plan) else None
         if protected:
             need(not CONTROL.search(body.decode('utf-8', errors='replace'))
                  and not NODERED_SELECTION_REFERENCE.search(body),
                  'exception_scope_refused')
             check_program_unchanged(plan)
-            check_exception_script_targets(plan)
+            if probe and name == 'rollback':
+                check_exception_script_targets(plan, stage='rollback', witness=probe_timer_witness(base, plan))
+            else:
+                check_exception_script_targets(plan, stage='installed' if probe and name == 'check' else 'before')
         execution = 'exception-' + name if protected else name
         status = execute(base, execution, base / 'source' / item['source'])
         if protected:
             check_program_unchanged(plan)
-            check_exception_script_targets(plan)
+            if probe and name == 'apply':
+                check_exception_script_targets(plan, stage='installed' if status == 0 else 'partial')
+            elif probe and name == 'rollback':
+                check_exception_script_targets(plan, stage='restored' if status == 0 else 'rollback',
+                                               witness=probe_timer_witness(base, plan))
+            else:
+                check_exception_script_targets(plan, stage='installed' if probe and name == 'check' else 'before')
         need(status == 0, name + '_failed')
 
 
@@ -1452,7 +2384,11 @@ def file_image(plan, item):
 
 def matches_afterimage(plan):
     try:
-        return all(file_image(plan, item) == item['after'] for item in plan['files'])
+        if probe_installation(plan):
+            check_exception_script_targets(plan, stage='installed')
+        return all(file_image(plan, item) == item['after'] for item in plan['files']) and (
+            'nodered_migration' not in plan or live(NODERED_TEMPLATE) ==
+            [plan['nodered_migration']['unit_after_sha256'], 0o644, 0, 0])
     except (OSError, ValueError):
         return False
 
@@ -1537,14 +2473,51 @@ def backup_body(base, index, before):
     return body
 
 
+def probe_timer_witness(base, plan):
+    record = operation_record(base, 'probe-timer-before-restore')
+    if record is None:
+        return None
+    exact(record, ('plan_sha256', 'link'), 'script_target_scope_invalid')
+    need(record['plan_sha256'] == digest(plan) and type(record['link']) is list
+         and len(record['link']) == 4, 'script_target_scope_invalid')
+    return record['link']
+
+
 def restore(base, plan):
     """The reviewed way back. Refuses to overwrite somebody else's change."""
     need(plan['schema'] != 2, 'separate_gate_plan_required')
     gate_check(plan)
+    if 'nodered_migration' in plan:
+        before, after = nodered_migration_proof(base, plan, backup=True)
+        disk = nodered_root_image(NODERED_TEMPLATE, 0o644)
+        need(disk in (before['unit'], after['unit']) and not mounted(
+            [item['path'] for item in plan['files']] + [str(NODERED_TEMPLATE)]), 'nodered_migration_unit')
+        nodered_quiet()
+        now = reversible(plan)
+        boot = nodered_transition_socket()
+        for index, item in reversed(list(enumerate(plan['files']))):
+            if now[index] != item['before']:
+                place(target(item['path']), backup_body(base, index, item['before']), item['before'], item['after'])
+        nodered_swap_unit(after['unit'], before['unit'])
+        window = nodered_reload_and_observe(base, 'rollback', before, boot)
+        for item in plan['files']:
+            clear(target(item['path']), (item['before'], item['after']))
+        return window
     stopped(base, include_precheck=exceptional(plan) or 'recovery' in plan)
     check_rollback_flow(plan)
     now = reversible(plan)
     check_controller_transition(base, plan, reverting=True)
+    probe = probe_installation(plan)
+    if probe:
+        if (base / 'script-started').exists():
+            witness = probe_timer_witness(base, plan)
+            observed = check_exception_script_targets(plan, stage='rollback', witness=witness)
+            if observed is not None and witness is None:
+                # The declarative timer is removed before the rollback
+                # script. Remember only an exact link to its checked image.
+                record_operation(base, 'probe-timer-before-restore', {'plan_sha256': digest(plan), 'link': observed})
+        else:
+            check_exception_script_targets(plan)
     if 'operation' in plan:
         item, = plan['files']
         change_sudo_mode(sudo_rule(item['path']), now[0], item['before'])
@@ -1608,7 +2581,8 @@ def apply(plan_id, request):
         check_program_unchanged(plan)
         need(not os.path.lexists(base / 'attempt.json'), 'plan_consumed')
         check_operation_reconciled(base, plan)
-        check_dossier_rounds(base, plan)
+        if 'nodered_migration' not in plan:
+            check_dossier_rounds(base, plan)
         require_administrative_turn(base, plan)
         with house_lock(deadline), uninterrupted():
             check_program_unchanged(plan)
@@ -1620,6 +2594,8 @@ def apply(plan_id, request):
                      {'uid': responder(), 'request': request}, 'owner_request_envelope_changed')
             # The decision is read before the precheck and again after it.
             need(c.read_owner_decision(request, responder(), time.time()) == 'approved', 'not_approved')
+            if 'nodered_migration' in plan:
+                need(nodered_owner_accepted(request, time.time()), 'nodered_migration_ha_required')
             need(not (base / 'attempt.json').exists(), 'plan_consumed')
             untouched(plan)
             check_declines(base, plan)
@@ -1678,6 +2654,15 @@ def commit_stage(base, plan, request, release=None):
         check_operation_reconciled(base, plan)
         check_dossier_rounds(base, plan)
         check_controller_transition(base, plan)
+    migration = 'nodered_migration' in plan
+    derived = {}
+    if migration:
+        before, after = nodered_precheck(base, plan)
+        unit_backup = base / 'backup' / 'nodered-unit'
+        unit_backup.unlink(missing_ok=True)
+        write_new(unit_backup, before['unit'])
+        need(nodered_migration_proof(base, plan, backup=True) == (before, after), 'nodered_migration_baseline')
+        derived = {str(path): after[role] for role, (path, _) in nodered_migration_files().items()}
     # From here on the approval is spent, whatever happens next.
     now = time.time()
     attempt = {'operation_id': request['operation_id'], 'at': now, 'program_sha256': LOADED_PROGRAM_SHA256}
@@ -1687,6 +2672,8 @@ def commit_stage(base, plan, request, release=None):
         check_program_unchanged(plan)
         need(request_matches(plan, request, digest(binding(plan)))
              and c.read_owner_decision(request, responder(), now) == 'approved', 'not_approved')
+    if migration:
+        need(nodered_owner_accepted(request, now), 'nodered_migration_ha_required')
     if exceptional(plan):
         attempt['owner_exception'] = exception_acceptance(plan, request)
     if release:
@@ -1701,17 +2688,27 @@ def commit_stage(base, plan, request, release=None):
         record_operation(base, 'result', {'result': result, 'reason': why, 'at': time.time(),
                                           'program_sha256': LOADED_PROGRAM_SHA256})
         return result
+    window = None
     try:
+        if migration:
+            boot = nodered_transition_socket()
         if 'operation' in plan:
             apply_sudo_mode(plan)
         else:
             for item in plan['files']:
-                body = None if item['source'] is None else sealed(base, item['source'], item['after'][0])
+                if migration:
+                    body = derived[item['path']]
+                else:
+                    body = None if item['source'] is None else sealed(base, item['source'], item['after'][0])
                 place(target(item['path']), body, item['after'], item['before'])
-        if 'apply' in plan['scripts']:
-            write_new(base / 'script-started', b'')
-        script(base, plan, 'apply')
-        script(base, plan, 'check')
+        if migration:
+            nodered_swap_unit(before['unit'], after['unit'])
+            window = nodered_reload_and_observe(base, 'apply', after, boot)
+        else:
+            if 'apply' in plan['scripts']:
+                write_new(base / 'script-started', b'')
+            script(base, plan, 'apply')
+            script(base, plan, 'check')
         if exceptional(plan):
             need(matches_afterimage(plan), 'readback_failed')
         if 'recovery' in plan:
@@ -1720,14 +2717,17 @@ def commit_stage(base, plan, request, release=None):
         result, why = 'applied', None
     except Exception as error:
         why = str(error) if isinstance(error, ValueError) else type(error).__name__
+        window = None
         try:
-            restore(base, plan)
+            window = restore(base, plan)
             result = 'rolled_back'
         except Exception as second:
             result, why = 'needs_person', why + '; ' + (str(second) if isinstance(second, ValueError)
                                                         else type(second).__name__)
-    record_operation(base, 'result', {'result': result, 'reason': why, 'at': time.time(),
-                                      'program_sha256': LOADED_PROGRAM_SHA256})
+    completion = {'result': result, 'reason': why, 'at': time.time(), 'program_sha256': LOADED_PROGRAM_SHA256}
+    if migration and window is not None:
+        completion['nodered_window'] = window
+    record_operation(base, 'result', completion)
     if result == 'applied' and 'recovery' in plan:
         coverage = stop_recovery_units(incident, plan['recovery'])
         need(original_images_match(original), 'recovery_readback_failed')
@@ -1737,10 +2737,15 @@ def commit_stage(base, plan, request, release=None):
 
 
 def original_images_match(plan):
+    if probe_installation(plan):
+        check_exception_script_targets(plan, stage='restored')
     return all(file_image(plan, item) == item['before'] for item in plan['files'])
 
 
 def check_recovery_images(original, correction):
+    if probe_installation(original):
+        incident = STATE / digest(original)[:32]
+        check_exception_script_targets(original, stage='rollback', witness=probe_timer_witness(incident, original))
     reviewed = {item['path']: item['before'] for item in correction['files']}
     for item in original['files']:
         observed = file_image(original, item)
@@ -1756,6 +2761,7 @@ def recovery_incident(base, plan):
          and not any(expired_without_vote(r) or os.path.lexists(base / ('retired-' + r['operation_id'] + '.json'))
                      for r in requests(base)), 'recovery_request_retired')
     incident, original = load(link['plan_sha256'][:32])
+    need('nodered_migration' not in original, 'nodered_migration_rollback_required')
     need(exceptional(original) and digest(original) == link['plan_sha256']
          and outcome(incident) in ('needs_person', 'uncertain')
          and not os.path.lexists(incident / 'reconciliation.json'), 'recovery_incident_changed')
@@ -2035,6 +3041,53 @@ def supports_continuity(body):
                for node in nodes)
 
 
+def supports_nodered_migration(body):
+    return preserves_reader(body, {'NODERED_MIGRATION', 'NODERED_MCP_PROOF', 'NODERED_MCP_PROOF_V1',
+                                   'nodered_migration_images',
+                                   'nodered_migration_proof', 'nodered_observe', 'nodered_observation_recorded',
+                                   'nodered_watch_window', 'nodered_coordinator_uid', 'nodered_check_attestation',
+                                   'nodered_policy_response_fields', 'nodered_checked_mcp_response',
+                                   'nodered_wait_socket_proof',
+                                   'nodered_attest_mcp', 'validate_nodered_migration_shape', 'recovery_incident',
+                                   'recorded_outcome', 'outcome', 'receipt', 'status'})
+
+
+def supports_legacy_deployment(body):
+    return preserves_reader(body, {'marked_legacy_originals', 'legacy_deployment_history',
+                                   'validate_legacy_deployment_round', 'LEGACY_DRAFT_REVIEW'})
+
+
+def preserves_reader(body, specific):
+    if not supports_continuity(body):
+        return False
+    names = specific | {'load', 'validate', 'validate_exception_review', 'validate_exception_scope',
+                        'validate_correction_scope', 'check_exception_sources', 'read_attempt', 'read_result',
+                        'validate_exception_report', 'candidate_sha256', 'same_or_narrower_scope', 'verified_rollback'}
+
+    def definitions(image):
+        found = []
+        for node in ast.parse(image).body:
+            if isinstance(node, ast.FunctionDef) and node.name in names or (
+                    isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in names for t in node.targets)):
+                found.append(ast.dump(node))
+        return sorted(found)
+
+    # Compare the reader bodies and protocol constants without executing a
+    # proposed Root program. Ordinary changes outside this contract can pass.
+    return definitions(body) == definitions(Path(__file__).read_bytes())
+
+
+def check_legacy_deployment_dependency(folder, drafts):
+    originals = []
+    for ref in drafts:
+        exact(ref, ('source', 'sha256'), 'controller_plan_unreadable')
+        need(valid_id(ref['source'], NAME) and valid_id(ref['sha256'], SHA), 'controller_plan_unreadable')
+        body = sealed(folder, ref['source'], ref['sha256'])
+        need(len(body) <= 262144, 'controller_plan_unreadable')
+        originals.append(decode_json(body))
+    need(not legacy_deployment_history(originals), 'controller_legacy_deployment_in_use')
+
+
 def validate_successor_source(body):
     need(supports_continuity(body), 'controller_incompatible')
     try:
@@ -2046,6 +3099,33 @@ def validate_successor_source(body):
             and any(isinstance(key, ast.Name) and key.id == 'PROTOCOL' for key in node.targets)]
     need(len(pins) == 1 and isinstance(pins[0], ast.Constant) and pins[0].value == PROTOCOL,
          'controller_incompatible')
+
+
+def preserves_authorizer_dependencies(base, plan, reverting):
+    launcher = '/usr/local/sbin/raspberry-admin-approval'
+    for index, item in enumerate(plan['files']):
+        path = target(item['path'])
+        entry = item['before' if reverting else 'after']
+        if entry is None or entry[2:] != [0, 0]:
+            return False
+        body = backup_body(base, index, entry) if reverting else sealed(base, item['source'], entry[0])
+        if item['path'] == launcher:
+            lines = [line.strip() for line in body.splitlines() if line.strip() and not line.lstrip().startswith(b'#')]
+            if (entry[1] != 0o755 or not body.startswith(b'#!/bin/sh\n') or lines !=
+                    [b'set -eu', f'exec /usr/bin/python3 -I -S -B {PROGRAM} "$@"'.encode()]):
+                return False
+        elif path == QUEUE_PROGRAM:
+            try:
+                if entry[1] != 0o644 or ast.dump(ast.parse(body)) != ast.dump(ast.parse(read_regular(path)[0])):
+                    return False
+            except (OSError, ValueError, SyntaxError, RecursionError):
+                return False
+        elif path == QUEUE_ORDER:
+            # The queue refuses a new configuration pin while any job is
+            # live, including this maintenance job's own reservation.
+            if entry[1] != 0o600 or decode_json(body) != read_json(path):
+                return False
+    return True
 
 
 def check_controller_transition(base, plan, *, reverting=False):
@@ -2062,6 +3142,8 @@ def check_controller_transition(base, plan, *, reverting=False):
         return
     destination = None
     compatible = False
+    migration_compatible = False
+    deployment_compatible = False
     if changes:
         index, item = changes[0]
         if controller_successor(plan) and not reverting:
@@ -2075,18 +3157,56 @@ def check_controller_transition(base, plan, *, reverting=False):
             destination = entry[0]
             body = backup_body(base, index, entry) if reverting else sealed(base, item['source'], destination)
             compatible = not indirect and supports_continuity(body)
+            migration_compatible = not indirect and supports_nodered_migration(body)
+            deployment_compatible = not indirect and supports_legacy_deployment(body)
             if controller_successor(plan) and not reverting:
                 validate_successor_source(body)
+    elif not plan['scripts'] and paths <= direct_tools and preserves_authorizer_dependencies(base, plan, reverting):
+        # Declarative dependency maintenance need not replace the reader.
+        try:
+            reader, info = read_regular(PROGRAM)
+        except OSError:
+            pass
+        else:
+            if (sha(reader) == LOADED_PROGRAM_SHA256
+                    and (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (0, 0, 0o644)):
+                migration_compatible = supports_nodered_migration(reader)
+                deployment_compatible = supports_legacy_deployment(reader)
     now = time.time()
+    unreadable = set()
     for folder in STATE.iterdir():
         if folder == base or not valid_id(folder.name):
             continue
         state = outcome(folder)
         open_request = any(now < r['expires_at'] and answered(r) != 'declined' for r in requests(folder))
-        if state in (None, 'rolled_back') and not open_request:
+        active = state not in (None, 'rolled_back') or open_request
+        try:
+            other = read_json(folder / 'plan.json')
+            need(type(other) is dict, 'controller_plan_unreadable')
+        except (OSError, ValueError):
+            need(not active, 'controller_plan_unreadable')
+            if os.path.lexists(folder / 'source' / f'nodered-{PRECHECK}.txt'):
+                need(migration_compatible, 'controller_nodered_migration_in_use')
+            unreadable.add(folder.name)
             continue
-        other = read_json(folder / 'plan.json')
-        attempt = operation_record(folder, 'attempt')
+        if 'nodered_migration' in other:
+            # Older programs cannot inspect this sealed plan or its receipt.
+            need(migration_compatible, 'controller_nodered_migration_in_use')
+            if changes:
+                need(not open_request and state not in ('needs_person', 'uncertain'),
+                     'controller_nodered_migration_in_use')
+        attempt = operation_record(folder, 'attempt') if active else None
+        if not deployment_compatible and exceptional(other) and other.get('domain') == 'deployment':
+            review = other.get('review', {})
+            rounds = review.get('rounds', []) if type(review) is dict else []
+            if (type(review) is dict and 'correction' in review and type(rounds) is list and len(rounds) == 3
+                    and all(type(r) is dict and r.get('draft') for r in rounds)):
+                drafts = [r['draft'] for r in rounds]
+                # A sealed import remains addressable after the last attempt:
+                # status and receipt still have to read its original drafts.
+                check_legacy_deployment_dependency(folder, drafts)
+        if not active:
+            continue
         if 'recovery' in other and recovery_closed(folder, other):
             continue
         if exceptional(other) or 'recovery' in other:
@@ -2123,6 +3243,11 @@ def check_controller_transition(base, plan, *, reverting=False):
                 else:
                     need(child_state is None and now - attempt['at'] >= RELEASE_WINDOW,
                          'controller_release_in_use')
+    if unreadable and os.path.lexists(STATE / '.deployment-queue.sqlite3'):
+        for job in committed_queue_records():
+            ident = job.get('plan_id')
+            if ident in unreadable and job['state'] not in ('completed', 'cancelled', 'expired', 'reconciled'):
+                raise ValueError('controller_plan_unreadable')
     if not compatible and os.path.lexists(QUEUE_PROGRAM) and os.path.lexists(QUEUE_ORDER):
         with deployment_queue() as queue:
             queue.refresh()
@@ -2143,7 +3268,8 @@ def recovery_closed(base, plan):
     incident = STATE / link['plan_sha256'][:32]
     proof = operation_record(incident, 'reconciliation')
     return (type(proof) is dict and type(proof.get('corrections')) is dict
-            and base.name in proof['corrections'] and outcome(incident) == 'rolled_back')
+            and base.name in proof['corrections'] and 'nodered_migration' not in read_json(incident / 'plan.json')
+            and outcome(incident) == 'rolled_back')
 
 
 def check_operation_reconciled(base, plan, *, reverting=False):
@@ -2189,43 +3315,98 @@ def check_operation_reconciled(base, plan, *, reverting=False):
         need(body is not None and PROTOCOL.encode() in body, 'operation_in_use')
 
 
-def rollback(plan_id):
+def native_rollback_started(base, attempt):
+    record = operation_record(base, 'nodered-rollback-start')
+    if record is not None:
+        exact(record, ('attempt_sha256', 'at'), 'state_refused')
+        need(record['attempt_sha256'] == digest(attempt), 'state_refused')
+        start = record['at']
+    else:
+        try:
+            _, info = read_regular(base / 'rollback-started', maximum=0)
+        except FileNotFoundError:
+            return None
+        need(info.st_uid == info.st_gid == 0 and stat.S_IMODE(info.st_mode) == 0o600, 'state_refused')
+        start = max(info.st_mtime_ns, info.st_ctime_ns) / 10**9
+    need(finite_time(start) and attempt['at'] <= start <= time.time(), 'state_refused')
+    return start
+
+
+def require_native_rollback_turn(queue, job, base, plan):
+    need(job is not None and job.get('plan_id') == base.name and job['resources'] == plan_resources(base, plan)
+         and (job.get('followup') == 'rollback' or (job['state'] == 'reconcile' and job.get('followup') is None)),
+         'nodered_rollback_reservation_required')
+    queue.require_turn(job, ('reconcile', 'followup'))
+
+
+def rollback(plan_id, *, reservation=None):
     deadline = time.time() + 60
     with exclusive(deadline):
         base, plan = load(plan_id)
         check_program_unchanged(plan)
         need(plan['schema'] != 2, 'separate_gate_plan_required')
         state = outcome(base)
+        migration = 'nodered_migration' in plan
         need(state in ('applied', 'uncertain', 'needs_person'), 'nothing_to_roll_back')
         need('recovery' not in plan or state != 'applied', 'new_plan_required')
         if 'recovery' in plan:
             recovery_incident(base, plan)
         if exceptional(plan):
             need(not os.path.lexists(base / 'rollback.json')
-                 and not os.path.lexists(base / 'reconciliation.json'),
+                 and (migration or not os.path.lexists(base / 'reconciliation.json')),
                  'recovery_requires_correction')
         else:
             need(not os.path.lexists(base / 'rollback.json'), 'state_refused')
         # Incomplete attempts already hold the reservation. The rollback must
         # remain available if their partial changes broke the review tooling.
         applied = recorded_outcome(base) == 'applied'
+        if migration:
+            with contextlib.suppress(OSError, ValueError):
+                applied = applied or read_result(base, read_attempt(base))['result'] == 'applied'
         if applied:
             check_operation_reconciled(base, plan, reverting=True)
-            check_dossier_rounds(base, plan)
+            if not migration:
+                check_dossier_rounds(base, plan)
         with house_lock(deadline), uninterrupted():
             gate_check(plan)
             reverse_order(base, plan)
             check_controller_transition(base, plan, reverting=True)
+            attempt = read_attempt(base) if migration else None
+            started = native_rollback_started(base, attempt) if migration else None
             if applied:
-                need(time.time() - read_json(base / 'attempt.json')['at'] < DAY, 'new_plan_required')
+                original_at = attempt['at'] if migration else read_json(base / 'attempt.json')['at']
+                need((started if started is not None else time.time()) - original_at < DAY, 'new_plan_required')
+                if migration and state == 'applied':
+                    _, after = nodered_migration_proof(base, plan, backup=True)
+                    nodered_verify_phase(after)
+                    check_dossier_rounds(base, plan)
             reversible(plan)
             check_rollback_flow(plan)
+            if migration:
+                need(valid_id(reservation), 'nodered_rollback_reservation_required')
+                with deployment_queue() as queue:
+                    queue.refresh()
+                    require_native_rollback_turn(queue, queue.lookup('id', reservation), base, plan)
             if exceptional(plan):
-                retire_unused_corrections(base, plan)
+                if migration:
+                    # Legacy generic records are evidence only. Stop any
+                    # old correction units before the native image checks.
+                    for ident in related_corrections(base, incident_link(base, plan, read_attempt(base))):
+                        if recovery_execution_started(STATE / ident):
+                            stopped(STATE / ident, include_precheck=True)
+                else:
+                    retire_unused_corrections(base, plan)
+            if migration and started is None:
+                now = time.time()
+                need(not applied or now - attempt['at'] < DAY, 'new_plan_required')
+                record_operation(base, 'nodered-rollback-start', {'attempt_sha256': digest(attempt), 'at': now})
             if not (base / 'rollback-started').exists():
                 write_new(base / 'rollback-started', b'')
-            restore(base, plan)
-            write_new(base / 'rollback.json', raw({'at': time.time()}) + b'\n')
+            window = restore(base, plan)
+            completion = {'at': time.time()}
+            if migration and window is not None:
+                completion['nodered_window'] = window
+            record_operation(base, 'rollback', completion)
     return 'rolled_back'
 
 
@@ -2254,7 +3435,7 @@ def read_attempt(base):
 def read_result(base, attempt):
     value = read_json(base / 'result.json')
     fields = {'result', 'reason', 'at'}
-    need(type(value) is dict and fields <= value.keys() <= fields | {'program_sha256'}
+    need(type(value) is dict and fields <= value.keys() <= fields | {'program_sha256', 'nodered_window'}
          and ('program_sha256' in value) == ('program_sha256' in attempt)
          and value.get('program_sha256') == attempt.get('program_sha256')
          and finite_time(value['at']) and value['at'] >= attempt['at'], 'state_refused')
@@ -2264,21 +3445,76 @@ def read_result(base, attempt):
     return value
 
 
+def nodered_observation_recorded(base, plan, attempt, phase, at, closing_window=None):
+    policy = next(item for item in plan['files'] if item['path'] == str(ADMIN / 'policy.json'))
+    pin = policy['after' if phase == 'apply' else 'before'][0]
+    engine = decode_json(sealed(base, policy['source'], policy['after'][0]))['engine']
+    fields = ('phase', 'attempt_sha256', 'policy_sha256', 'engine_policy_sha256', 'policy_response', 'proof',
+              'issued_at', 'expires_at', 'accepted_before')
+    for path in base.glob(f'nodered-observe-{phase}-*-complete.json'):
+        if not re.fullmatch(rf'nodered-observe-{phase}-[0-9a-f]{{16}}-complete\.json', path.name):
+            continue
+        name = path.name.removesuffix('-complete.json')
+        if closing_window is not None and name != closing_window:
+            continue
+        value = read_json(path)
+        if value.get('proof') not in (NODERED_MCP_PROOF_V1, NODERED_MCP_PROOF):
+            continue
+        marker = {key: value[key] for key in fields}
+        if 'program_sha256' in value:
+            if (closing_window is None or not valid_id(value['program_sha256'], SHA)
+                    or (phase == 'apply' and value['program_sha256'] != attempt['program_sha256'])):
+                continue
+            marker['program_sha256'] = value['program_sha256']
+        window = read_json(base / (name + '.json'))
+        socket_proof = read_json(base / (name + '-socket.json'))
+        attestation = read_json(base / (name + '-mcp.json'))
+        if (marker == window and marker['phase'] == phase and marker['attempt_sha256'] == digest(attempt)
+                and marker['policy_sha256'] == pin and marker['engine_policy_sha256'] == digest(engine)
+                and marker['policy_response'] == nodered_policy_response_fields(engine)
+                and value == {**window, **socket_proof, 'mcp_sha256': digest(attestation)}
+                and all(finite_time(t) for t in
+                    (marker['issued_at'], marker['expires_at'], value['observed_at'], at))
+                and attempt['at'] <= marker['issued_at'] <= value['observed_at'] <= min(at, marker['expires_at'])
+                and type(marker['accepted_before']) is int and marker['accepted_before'] >= 0
+                and value['accepted_after'] == marker['accepted_before'] + 1
+                and type(value['socket_started']) is int and value['socket_started'] > 0
+                and valid_id(value['invocation_id']) and NODERED_INSTANCE.fullmatch(value['unit'])
+                and type(value['pid']) is int and value['pid'] > 0 and attestation['at'] <= at):
+            nodered_check_attestation(attestation, window, socket_proof, base.name, name)
+            return {**value, 'window': name, 'response_sha256': attestation['response_sha256'],
+                    'coordinator_uid': attestation['uid'], 'attested_at': attestation['at']}
+    return None
+
+
 def recorded_outcome(base):
     try:
         rollback_file = base / 'rollback.json'
         reconciliation = base / 'reconciliation.json'
         if not os.path.lexists(base / 'attempt.json'):
-            markers = (rollback_file, reconciliation, base / 'rollback-started', base / 'result.json')
+            markers = (rollback_file, reconciliation, base / 'rollback-started', base / 'nodered-rollback-start.json',
+                       base / 'result.json')
             return 'uncertain' if any(os.path.lexists(path) for path in markers) else None
         attempt = read_attempt(base)
-        if os.path.lexists(reconciliation):
+        plan = read_json(base / 'plan.json') if 'owner_exception' in attempt else {}
+        migration = 'nodered_migration' in plan
+        if os.path.lexists(reconciliation) and not migration:
             return 'rolled_back' if verified_rollback(base, attempt, reconciliation) else 'uncertain'
         if os.path.lexists(rollback_file):
+            if migration:
+                closure = read_json(rollback_file)
+                need(nodered_observation_recorded(base, plan, attempt, 'rollback', closure['at'], closure.get('nodered_window')),
+                     'nodered_observation_missing')
             return 'rolled_back' if verified_rollback(base, attempt, rollback_file) else 'uncertain'
-        if os.path.lexists(base / 'rollback-started'):
+        if os.path.lexists(base / 'rollback-started') or (migration and (
+                os.path.lexists(reconciliation) or os.path.lexists(base / 'nodered-rollback-start.json'))):
             return 'uncertain'
-        return read_result(base, attempt)['result']
+        result = read_result(base, attempt)
+        if 'nodered_migration' in plan and result['result'] in ('applied', 'rolled_back'):
+            phase = 'apply' if result['result'] == 'applied' else 'rollback'
+            need(nodered_observation_recorded(base, plan, attempt, phase, result['at'], result.get('nodered_window')),
+                 'nodered_observation_missing')
+        return result['result']
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return 'uncertain'
 
@@ -2293,8 +3529,10 @@ def outcome(base):
                     if os.path.lexists(base / 'recovery-required.json'):
                         return 'needs_person'
                     if not matches_afterimage(plan):
+                        if 'nodered_migration' in plan:
+                            return 'needs_person'
                         return 'superseded' if proved_succession(base, plan) else 'needs_person'
-                if (state == 'rolled_back' and not os.path.lexists(base / 'reconciliation.json')
+                if (state == 'rolled_back' and 'nodered_migration' not in plan and not os.path.lexists(base / 'reconciliation.json')
                         and related_corrections(base, incident_link(base, plan, read_attempt(base)))):
                     return 'uncertain'
         except (OSError, ValueError, KeyError, TypeError, OverflowError):
@@ -2302,7 +3540,7 @@ def outcome(base):
     return state
 
 
-def queue_completion_records():
+def committed_queue_records():
     """Read committed evidence only. A queue refresh may itself be a caller."""
     path = STATE / '.deployment-queue.sqlite3'
     info = os.lstat(path)
@@ -2314,6 +3552,11 @@ def queue_completion_records():
             row = decode_json(record)
             need(type(row) is dict and row.get('state') == state, 'queue_receipt_invalid')
             rows.append(row)
+    return rows
+
+
+def queue_completion_records():
+    rows = committed_queue_records()
     open_plans = {row.get('plan_id') for row in rows if row['state'] not in ('completed', 'cancelled', 'expired', 'reconciled')}
     return {row['plan_id']: row for row in rows
             if row['state'] == 'completed' and row.get('plan_id') and row['plan_id'] not in open_plans
@@ -2393,7 +3636,8 @@ def verified_rollback(base, attempt, path):
         return False
     if path.name == 'rollback.json' and os.path.lexists(base / 'result.json'):
         need(read_result(base, attempt)['at'] <= when, 'state_refused')
-    if path.name == 'rollback.json' and set(proof) == {'at'}:
+    if path.name == 'rollback.json' and (set(proof) == {'at'} or (
+            set(proof) == {'at', 'nodered_window'} and 'nodered_migration' in read_json(base / 'plan.json'))):
         marker, info = read_regular(base / 'rollback-started', maximum=0)
         need(not marker and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o600, 'state_refused')
         return True
@@ -2458,7 +3702,10 @@ def receipt(plan_id):
         attempt = read_attempt(base)
         result = read_result(base, attempt)
     if state == 'rolled_back':
-        proof = operation_record(base, 'reconciliation') or operation_record(base, 'rollback')
+        if 'nodered_migration' in plan:
+            proof = operation_record(base, 'rollback')
+        else:
+            proof = operation_record(base, 'reconciliation') or operation_record(base, 'rollback')
     issued = []
     accepted = None
     for request in sorted(requests(base), key=lambda r: (r['issued_at'], r['operation_id'])):
@@ -2490,6 +3737,21 @@ def receipt(plan_id):
                       attempt_sha256=digest(attempt) if attempt else None)
         if state == 'superseded':
             answer['successors'] = proved_succession(base, plan)
+    if 'nodered_migration' in plan:
+        answer['operation'] = plan['nodered_migration']['kind']
+        answer['phase_proofs'] = {}
+        if attempt is not None:
+            closures = {}
+            if result and result['result'] in ('applied', 'rolled_back'):
+                closures['apply' if result['result'] == 'applied' else 'rollback'] = result
+            if proof:
+                closures['rollback'] = proof
+            for phase, closure in closures.items():
+                with contextlib.suppress(OSError, ValueError, KeyError, TypeError, OverflowError):
+                    evidence = nodered_observation_recorded(base, plan, attempt, phase, closure['at'],
+                                                          closure.get('nodered_window'))
+                    if evidence is not None:
+                        answer['phase_proofs'][phase] = evidence
     if 'recovery' in plan and recovery_closed(base, plan):
         incident = STATE / plan['recovery']['plan_sha256'][:32]
         answer['reconciled_by'] = read_json(incident / 'reconciliation.json')['recovery_plan_sha256']
@@ -2979,7 +4241,8 @@ def queued_followup(command, plan_id, stage=None):
         job = next((row for row in queue.active() if command == 'rollback'
                     and row.get('plan_id') == child_id and row['state'] == 'reconcile'), None)
         recoverable = command == 'rollback' and outcome(base) in ('uncertain', 'needs_person')
-        if job is None and not recoverable:
+        native_rollback = command == 'rollback' and 'nodered_migration' in plan
+        if job is None and (not recoverable or native_rollback):
             scope = digest([command, stage, plan_id, digest(plan)])
             job = queue.legacy('followup', scope, resources, retry_without_effect=True)
             if queue.public(job)['position'] != 1:
@@ -2988,13 +4251,20 @@ def queued_followup(command, plan_id, stage=None):
                 need(job['plan_id'] == child_id and job['followup'] == command, 'queue_operation_changed')
             elif job['state'] in ('offered', 'claimed'):
                 queue.claim(job)
-                queue.update(job, 'followup', 'administrative_followup_reserved', plan_id=child_id, followup=command)
+                state = 'reconcile' if native_rollback and recoverable else 'followup'
+                queue.update(job, state, 'administrative_followup_reserved', plan_id=child_id, followup=command)
             else:
                 return raw(queue.public(job)).decode()
+        if native_rollback:
+            need(child_id == plan_id and job is not None, 'nodered_rollback_reservation_required')
+            reply = queue.public(job)
+            if reply['position'] != 1:
+                return raw(reply).decode()
+            require_native_rollback_turn(queue, job, base, plan)
 
     try:
         if command == 'rollback':
-            result = rollback(plan_id)
+            result = rollback(plan_id, reservation=job['id']) if native_rollback else rollback(plan_id)
         else:
             result = finish_release(plan_id, stage)
     except Exception as error:
@@ -3040,6 +4310,9 @@ def main(args):
     need(os.geteuid() == 0, 'root_required')
     if len(args) == 3 and args[0] == 'inspect':
         print(inspect_notice(args[1], args[2]))
+        return
+    if len(args) == 3 and args[0] == 'attest-mcp':
+        print(nodered_attest_mcp(args[1], args[2], sys.stdin.buffer.read(8193)))
         return
     actions = {'finish-package': lambda p: queued_followup('finish', p, 'package'),
                'finish-panels': lambda p: queued_followup('finish', p, 'panels'),

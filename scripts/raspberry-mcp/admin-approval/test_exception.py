@@ -1,10 +1,13 @@
 """Directed tests for exceptional administrative decisions, with synthetic evidence."""
 import hashlib
 import base64
+from contextlib import redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -59,7 +62,7 @@ class ExceptionApproval(unittest.TestCase):
             if drafts is None and i < rounds - 1:
                 delta = [{**draft['files'][0], 'after': [a.sha(f'earlier {i}'.encode()), *before[1:]]}]
                 candidate = {**draft, 'reason': f'Correction {i}', 'files': delta}
-            if i < rounds - 1 or legacy:
+            if i < rounds - 1 or legacy or rounds == 4:
                 original = {**candidate, 'schema': 1, 'review': legacy_review} if legacy else candidate
                 data = a.raw(original) + b'\n'
                 name = f'draft-{i}.json'
@@ -81,10 +84,25 @@ class ExceptionApproval(unittest.TestCase):
             })
         return {**draft, 'review': review}
 
-    def prepare(self, plan=None):
+    def prepare(self, plan=None, *, fixture_pins=True):
         if plan is None:
             plan = self.build()
         (self.package / 'plan.json').write_bytes(a.raw(plan))
+        review = plan.get('review', {})
+        rounds = review.get('rounds', []) if isinstance(review, dict) else []
+        if fixture_pins and 'nodered_migration' in plan:
+            history = canonical_hash([review['delivery_id'], review['author_id'], rounds])
+            pin = canonical_hash(['casa-admin-native-migration-v1', 'history', history])
+            with patch.object(a, 'NODERED_MIGRATION_HISTORY_PIN', pin):
+                return a.prepare(self.package)
+        if fixture_pins and len(rounds) in (3, 4) and all(r.get('draft') for r in rounds):
+            domain, key = (('casa-pc-legacy-three-v1', 'LEGACY_THREE_PINS') if len(rounds) == 3 else
+                           ('casa-pc-legacy-fourth-v2', 'LEGACY_FOUR_PINS'))
+            rows = [[r['reviewer_id'], r['review_id'], r['draft']['sha256'], r['sha256']] for r in rounds]
+            commitment = canonical_hash([domain, review['delivery_id'], review['author_id'], rows])
+            pin = hashlib.sha256(('casa-admin-legacy-history-v1:' + commitment).encode()).hexdigest()
+            with patch.object(a, key, frozenset({pin})):
+                return a.prepare(self.package)
         return a.prepare(self.package)
 
     def correction(self, reviewed, final, *, delivery='d', evidence=10):
@@ -332,7 +350,7 @@ class ExceptionApproval(unittest.TestCase):
                 self.prepare(self.correction(reviewed, wrong))
 
     def test_acceptance_spent_once_with_complete_history_and_alert(self):
-        plan = self.build(rounds=9)
+        plan = self.build()
         ident = self.prepare(plan)
         self.assertEqual(ident, self.prepare(plan))
         request = a.ask(ident)
@@ -348,7 +366,7 @@ class ExceptionApproval(unittest.TestCase):
         for text, alert, blockers, scope in (
                 (prompt['message'], 'PARECERES DESFAVORÁVEIS', 'Impedimento', 'Alcance'),
                 (prompt['translations']['en']['message'], 'UNFAVOURABLE REVIEWS', 'Blocker', 'Scope')):
-            positions = [text.index(alert), *(text.index(f'{blockers} {n}.') for n in range(1, 10)),
+            positions = [text.index(alert), *(text.index(f'{blockers} {n}.') for n in range(1, 4)),
                          text.index(scope)]
             self.assertEqual(positions, sorted(positions))
             self.assertIn('docs/guide.md', text)
@@ -357,7 +375,7 @@ class ExceptionApproval(unittest.TestCase):
         self.assertIn(f'Exceptional decision. Version {version}. [1]', prompt['translations']['en']['message'])
         shown = []
         fixtures.mobile.terminal_vote(request, lambda text: shown.append(text) or '')
-        self.assertIn('Impedimento 9.', shown[0])
+        self.assertIn('Impedimento 3.', shown[0])
         self.assertEqual(a.apply(ident, request), 'applied')
         self.assertEqual((self.path.read_bytes(), self.fixture.ran), (b'new\n', ['exception-check']))
         receipt = json.loads(a.receipt(ident))
@@ -625,6 +643,707 @@ class ExceptionApproval(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exception_scope_refused'):
             self.prepare(self.build(drafts=[draft] * 3))
 
+    def test_node_red_root_successor_cannot_use_generic_exception(self):
+        # A sealed package can pin its own Python. That proves integrity,
+        # while the generic route still has no authority to install those bytes.
+        policy = a.ADMIN / 'policy.json'
+        coordination = a.ADMIN / 'coordination.py'
+        receiver = Path('/usr/local/lib/raspberry-nodered-review/pc/receive.py')
+        selector = Path('/usr/local/sbin/raspberry-nodered-dossier')
+        unit = Path('/etc/systemd/system/raspberry-nodered-admin@.service')
+        old_code, new_code = b'# baseline fixture\n', b'# successor fixture\n'
+        def policy_body(body):
+            return a.raw({'sources': {'coordination.py': a.sha(body), 'engine.py': a.sha(b'fixed engine')},
+                          'engine': {'fixture': 'unchanged'}})
+        entries = []
+        for path, mode, before, after in (
+                (policy, 0o600, policy_body(old_code), policy_body(new_code)),
+                (coordination, 0o644, old_code, new_code),
+                (receiver, 0o600, old_code, new_code),
+                (selector, 0o755, old_code, new_code)):
+            (self.src / path.name).write_bytes(after)
+            entries.append({'path': str(path), 'source': path.name, 'before': [a.sha(before), mode, 0, 0],
+                            'after': [a.sha(after), mode, 0, 0]})
+        draft = self.service_draft(target=unit, files=entries)
+        with patch.multiple(a, NODERED_DOSSIER=selector, ROOTS=(*a.ROOTS, Path('/usr/local/lib'),
+                                                               Path('/usr/local/sbin'), unit.parent)):
+            for reviewed in (draft, {**draft, 'files': []}, {**draft, 'scripts': {}}):
+                if not reviewed['scripts']:
+                    reviewed.pop('script_targets')
+                with self.subTest(files=len(reviewed['files']), scripts=bool(reviewed['scripts'])):
+                    final = {**reviewed, 'reason': 'Correção depois da terceira negativa'}
+                    with self.assertRaisesRegex(ValueError, 'exception_scope_refused'):
+                        self.prepare(self.correction(reviewed, final))
+        self.assertEqual(list(a.STATE.iterdir()), [])
+        self.assertEqual(list(a.REQUESTS.iterdir()), [])
+        self.assertEqual((self.fixture.sent, self.fixture.ran), ([], []))
+
+    def nodered_migration_fixture(self):
+        root = self.fixture.house
+        self.enterContext(patch.multiple(a, ADMIN=root / 'usr/local/lib/raspberry-nodered-admin',
+                                        NODERED_RECEIVER=root / 'usr/local/lib/raspberry-nodered-review/pc/receive.py',
+                                        NODERED_DOSSIER=root / 'usr/local/sbin/raspberry-nodered-dossier',
+                                        NODERED_TEMPLATE=root / 'etc/systemd/system/raspberry-nodered-admin@.service'))
+        # Quoting makes the literal anchors complete synthetic Python inputs.
+        before = {role: b"'''\n" + b'\n'.join(old for old, _ in edits) + b"'''\n"
+                  for role, edits in a.NODERED_OBJECTION_EDITS.items()}
+        before['policy'] = a.raw({'engine': {'strict': True}, 'sources': {'engine.py': a.sha(b'engine'),
+                                 'coordination.py': a.sha(before['coordination'])}})
+        before['unit'] = (f'[Service]\nExecStart=/usr/bin/python3 -I -S -B {a.ADMIN / "bootstrap.py"} '
+                          f'{a.sha(before["policy"])}\n').encode()
+        after = a.nodered_migration_images(before)
+        entries = []
+        image_pins = {}
+        for role, (path, mode) in {**a.nodered_migration_files(), 'unit': (a.NODERED_TEMPLATE, 0o644)}.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(before[role])
+            path.chmod(mode)
+            name = 'raspberry-nodered-admin-template.service' if role == 'unit' else path.name
+            image = [str(path), name, mode, a.sha(before[role]), a.sha(after[role])]
+            image_pins[role] = canonical_hash(['casa-admin-native-migration-v1', 'image', image])
+            if role != 'unit':
+                (self.src / path.name).write_bytes(after[role])
+                entries.append(dict(path=str(path), source=path.name, before=[a.sha(before[role]), mode, 0, 0],
+                                    after=[a.sha(after[role]), mode, 0, 0]))
+        draft = self.service_draft(target=a.NODERED_TEMPLATE, files=entries)
+        scripts = {}
+        for phase in draft['scripts']:
+            name = f'nodered-{phase}.txt'
+            body = f'signed-low-risk-objection-v1 {phase}\n'.encode()
+            (self.src / name).write_bytes(body)
+            scripts[phase] = dict(source=name, sha256=a.sha(body))
+        predecessor = a.sha(b'fixture predecessor')
+        predecessor_pin = canonical_hash(['casa-admin-native-migration-v1', 'predecessor', predecessor])
+        self.enterContext(patch.multiple(a, NODERED_MIGRATION_IMAGE_PINS=image_pins,
+                                        NODERED_MIGRATION_PREDECESSOR_PIN=predecessor_pin))
+        reason = f'Fixture controller-effective={a.LOADED_PROGRAM_SHA256} controller-history={predecessor}'
+        final = {**draft, 'reason': reason, 'scripts': scripts, 'nodered_migration': dict(kind='signed-low-risk-objection-v1',
+                 unit_before_sha256=a.sha(before['unit']), unit_after_sha256=a.sha(after['unit']))}
+        return before, after, draft, final
+
+    def test_nodered_migration_derives_only_literal_changes_and_both_pins(self):
+        before, after, _, _ = self.nodered_migration_fixture()
+        self.assertEqual(a.nodered_migration_images(before), after)
+        rollback = after.copy()
+        for role, edits in a.NODERED_OBJECTION_EDITS.items():
+            for old, new in reversed(edits):
+                self.assertEqual(rollback[role].count(new), 1)
+                rollback[role] = rollback[role].replace(new, old, 1)
+            self.assertEqual(rollback[role], before[role])
+        self.assertEqual(json.loads(after['policy']), {'engine': {'strict': True}, 'sources': {
+            'engine.py': a.sha(b'engine'), 'coordination.py': a.sha(after['coordination'])}})
+        self.assertEqual(after['unit'], before['unit'].replace(a.sha(before['policy']).encode(),
+                                                              a.sha(after['policy']).encode()))
+        duplicate = before['receiver'] + a.NODERED_OBJECTION_EDITS['receiver'][0][0]
+        for role, bad in (('receiver', duplicate), ('selector', b'different source'),
+                          ('policy', b'{"sources":{},"sources":{}}'), ('unit', before['unit'] * 2)):
+            with self.subTest(role=role), self.assertRaises(ValueError):
+                a.nodered_migration_images({**before, role: bad})
+
+    def test_nodered_witness_requires_same_manager_instance_cgroup_and_process_argv(self):
+        root = self.fixture.root / 'cgroup'
+        folder = root / 'system.slice' / 'system-raspberry-nodered-admin.slice'
+        name = a.NODERED_TEMPLATE.name.replace('@.', '@1-2-3.', 1)
+        member = folder / name
+        member.mkdir(parents=True)
+        (member / 'cgroup.procs').write_text('123\n')
+        process = a.PROC / '123'
+        process.mkdir()
+        group = '/' + str(member.relative_to(root))
+        (process / 'cgroup').write_text('0::' + group + '\n')
+        def stamp(ticks):
+            (process / 'stat').write_text('123 (name with spaces and ) inside) S' + ' 0' * 18 + f' {ticks}\n')
+
+        stamp(100)
+        pin = '3' * 64
+        argv = ['/usr/bin/python3', '-I', '-S', '-B', str(a.ADMIN / 'bootstrap.py'), pin]
+        expected = b'\0'.join(part.encode() for part in argv) + b'\0'
+        cmdline = process / 'cmdline'
+        cmdline.write_bytes(expected)
+        values = {'Id': name, 'MainPID': '123', 'InvocationID': '2' * 32, 'ControlGroup': group,
+                  'ExecStart': '{ argv[]=' + ' '.join(argv) + ' ; }', 'NeedDaemonReload': 'no',
+                  'FragmentPath': str(a.NODERED_TEMPLATE), 'DropInPaths': '', 'ActiveState': 'active'}
+        with patch.multiple(a, NODERED_CGROUPS=root, nodered_properties=lambda *_, **__: values.copy()):
+            self.assertEqual(a.nodered_instance_image(name, folder, pin),
+                             {'unit': name, 'invocation_id': '2' * 32, 'pid': 123})
+            with self.assertRaisesRegex(ValueError, 'nodered_instance_unconfirmed'):
+                a.nodered_instance_image(name, folder, '4' * 64)
+            cmdline.write_bytes(b'(sd-executor)\0')
+            with patch.object(a.time, 'sleep', side_effect=lambda _: cmdline.write_bytes(expected)) as pause:
+                self.assertEqual(a.nodered_instance_image(name, folder, pin)['pid'], 123)
+                pause.assert_called_once()
+
+            def reused_pid(_):
+                stamp(101)
+                cmdline.write_bytes(expected)
+
+            cmdline.write_bytes(b'(sd-executor)\0')
+            with patch.object(a.time, 'sleep', side_effect=reused_pid), self.assertRaisesRegex(
+                    ValueError, 'nodered_instance_unconfirmed'):
+                a.nodered_instance_image(name, folder, pin)
+            with patch.object(a, 'nodered_properties', side_effect=[values, {**values, 'InvocationID': '3' * 32}]), \
+                    self.assertRaisesRegex(ValueError, 'nodered_instance_unconfirmed'):
+                a.nodered_instance_image(name, folder, pin)
+            cmdline.write_bytes(expected + b'--unexpected\0')
+            with self.assertRaisesRegex(ValueError, 'nodered_instance_unconfirmed'):
+                a.nodered_instance_image(name, folder, pin, deadline=a.time.monotonic() + 0.03)
+            cmdline.write_bytes(expected)
+            (process / 'cgroup').write_text('0::/foreign.service\n')
+            with self.assertRaisesRegex(ValueError, 'nodered_instance_unconfirmed'):
+                a.nodered_instance_image(name, folder, pin)
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_nodered_migration_rejects_non_native_phases_and_a_self_pinned_payload(self):
+        _, _, draft, final = self.nodered_migration_fixture()
+        with self.assertRaisesRegex(ValueError, 'nodered_migration_phase'):
+            self.prepare(self.correction(draft, {**final, 'scripts': draft['scripts']}))
+        phase = final['scripts']['apply']
+        (self.src / 'alias.txt').write_bytes((self.src / phase['source']).read_bytes())
+        scripts = {**final['scripts'], 'apply': {**phase, 'source': 'alias.txt'}}
+        with self.assertRaisesRegex(ValueError, 'nodered_migration_phase'):
+            self.prepare(self.correction(draft, {**final, 'scripts': scripts}))
+        changed = {**final, 'nodered_migration': {**final['nodered_migration'], 'unit_after_sha256': '1' * 64}}
+        with self.assertRaisesRegex(ValueError, 'nodered_migration_unit'):
+            self.prepare(self.correction(draft, changed))
+        body = (self.src / 'receive.py').read_bytes() + b'# unexpected but self-pinned change\n'
+        (self.src / 'receive.py').write_bytes(body)
+        files = [{**item, 'after': [a.sha(body), *item['after'][1:]]} if item['source'] == 'receive.py' else item
+                 for item in final['files']]
+        with self.assertRaisesRegex(ValueError, 'nodered_migration_image'):
+            self.prepare(self.correction(draft, {**final, 'files': files}))
+        self.assertEqual((self.fixture.sent, self.fixture.ran), ([], []))
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_nodered_admission_binds_history_and_controllers_without_changing_reads(self):
+        _, _, draft, final = self.nodered_migration_fixture()
+        plan = self.correction(draft, final)
+        review = plan['review']
+        history = canonical_hash([review['delivery_id'], review['author_id'], review['rounds']])
+        pin = canonical_hash(['casa-admin-native-migration-v1', 'history', history])
+        with patch.object(a, 'NODERED_MIGRATION_HISTORY_PIN', pin):
+            altered = self.correction(draft, final, delivery='b', evidence=30)
+            a.check_exception_sources(self.package, altered)
+            with self.assertRaisesRegex(ValueError, 'nodered_migration_history'):
+                self.prepare(altered, fixture_pins=False)
+
+            for reason in (final['reason'].replace(a.LOADED_PROGRAM_SHA256, '1' * 64),
+                           final['reason'].split('controller-history=')[0] + 'controller-history=' + '2' * 64,
+                           final['reason'] + ' controller-effective=' + a.LOADED_PROGRAM_SHA256):
+                with self.subTest(reason=reason):
+                    altered = self.correction(draft, {**final, 'reason': reason})
+                    a.check_exception_sources(self.package, altered)
+                    with self.assertRaisesRegex(ValueError, 'nodered_migration_preconditions'):
+                        self.prepare(altered, fixture_pins=False)
+
+            plan = self.correction(draft, final)
+            policy = a.ADMIN / 'policy.json'
+            original = policy.read_bytes()
+            policy.write_bytes(original + b' ')
+            with self.assertRaisesRegex(ValueError, 'nodered_migration_baseline'):
+                self.prepare(plan, fixture_pins=False)
+            policy.write_bytes(original)
+            ident = self.prepare(plan, fixture_pins=False)
+        self.assertEqual(a.load(ident)[1], plan)
+        self.assertEqual(self.prepare(plan, fixture_pins=False), ident)
+
+    def nodered_response(self, window):
+        result = {'source': 'sealed_nodered_administration_policy', 'observed_at': window['issued_at'],
+                'age_seconds': 0, 'collection_error': None, 'host': 'raspberry', 'client_neutral': True,
+                'policy_sha256': window['engine_policy_sha256'], 'configured': True, 'activation_confirmed': True,
+                'revoked': False, 'execution_blocker': None, 'policy_permission_active': True,
+                'allowed_tools': ['nodered_admin_' + name for name in ('read', 'prepare', 'validate', 'preflight',
+                                                                    'apply', 'status', 'verify', 'rollback', 'revoke')],
+                'interface_confirmations_required': True, 'household_device_testing_authorized': False,
+                'fresh_native_preflight_required': True, 'policy_is_not_effect_admission': True,
+                **window['policy_response']}
+        if window['proof'] == a.NODERED_MCP_PROOF:
+            result.update(authority_revocation_record_present=False,
+                          revoked_semantics='explicit_authority_revocation_record_only')
+        return result
+
+    def nodered_attest_after_socket(self, base, name, value):
+        a.write_new(base / (name + '.json'), a.raw(value) + b'\n')
+        if name.endswith('-socket'):
+            window_name = name.removesuffix('-socket')
+            window = a.operation_record(base, window_name)
+            response = self.nodered_response(window)
+            login = a.PROC / 'self/loginuid'
+            login.parent.mkdir(exist_ok=True)
+            login.write_text('4294967295\n')
+            account = SimpleNamespace(pw_name='fixture-coordinator', pw_uid=1000, pw_gid=1001)
+            sudo = {'SUDO_USER': account.pw_name, 'SUDO_UID': '1000', 'SUDO_GID': '1001'}
+            output = io.StringIO()
+            with (patch.dict(os.environ, sudo), patch.object(a.pwd, 'getpwnam', return_value=account),
+                  patch.object(a.sys, 'stdin', SimpleNamespace(buffer=io.BytesIO(a.raw(response)))),
+                  redirect_stdout(output)):
+                a.main(['attest-mcp', base.name, window_name])
+                self.assertEqual(json.loads(output.getvalue())['response_sha256'], a.digest(response))
+                self.assertNotIn(account.pw_name, (base / (window_name + '-mcp.json')).read_text())
+                with self.assertRaisesRegex(ValueError, 'nodered_mcp_attestation_exists'):
+                    a.nodered_attest_mcp(base.name, window_name, a.raw(response))
+
+    def test_nodered_coordinator_requires_coherent_sudo_identity_even_without_audit(self):
+        login = a.PROC / 'self/loginuid'
+        login.parent.mkdir()
+        account = SimpleNamespace(pw_name='fixture-coordinator', pw_uid=1000, pw_gid=1001)
+        sudo = {'SUDO_USER': account.pw_name, 'SUDO_UID': '1000', 'SUDO_GID': '1001'}
+        with (patch.multiple(a.os, getuid=lambda: 0, geteuid=lambda: 0),
+              patch.object(a.pwd, 'getpwnam', return_value=account), patch.dict(os.environ, sudo, clear=True)):
+            for value in ('1000', '4294967295'):
+                login.write_text(value + '\n')
+                self.assertEqual(a.nodered_coordinator_uid(), 1000)
+            login.write_text('1002\n')
+            with self.assertRaisesRegex(ValueError, 'nodered_coordinator_login_required'):
+                a.nodered_coordinator_uid()
+            login.unlink()
+            self.assertEqual(a.nodered_coordinator_uid(), 1000)
+            with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(
+                    ValueError, 'nodered_coordinator_login_required'):
+                a.nodered_coordinator_uid()
+            for invalid in ({'SUDO_UID': '0'}, {'SUDO_UID': '1002'}, {'SUDO_GID': '1000'}, {'SUDO_USER': 'different'}):
+                with self.subTest(invalid=invalid), patch.dict(os.environ, invalid), self.assertRaisesRegex(
+                        ValueError, 'nodered_coordinator_login_required'):
+                    a.nodered_coordinator_uid()
+            with patch.object(a.os, 'getuid', return_value=1000), self.assertRaisesRegex(ValueError, 'root_required'):
+                a.nodered_coordinator_uid()
+
+    def test_nodered_attester_waits_only_for_socket_proof_in_the_live_window(self):
+        name = 'nodered-observe-apply-' + '1' * 16
+        record = {'observed_at': a.time.time()}
+        with (patch.object(a, 'operation_record', side_effect=[None, record]) as read,
+              patch.object(a.time, 'sleep') as pause):
+            self.assertEqual(a.nodered_wait_socket_proof(a.STATE, name, a.time.time() + 1), record)
+            pause.assert_called_once()
+            self.assertEqual(read.call_count, 2)
+        with self.assertRaisesRegex(ValueError, 'nodered_mcp_socket_proof_pending'):
+            a.nodered_wait_socket_proof(a.STATE, name, a.time.time() - 1)
+        (a.STATE / (name + '-closed.json')).touch()
+        with self.assertRaisesRegex(ValueError, 'nodered_mcp_window_invalid'):
+            a.nodered_wait_socket_proof(a.STATE, name, a.time.time() + 1)
+
+    def test_nodered_socket_alone_cannot_confirm_either_phase(self):
+        base = a.STATE / ('1' * 32)
+        base.mkdir()
+        a.record_operation(base, 'attempt', {'fixture': True})
+        instance = {'unit': a.NODERED_TEMPLATE.name.replace('@.', '@1-2-3.', 1),
+                    'invocation_id': '2' * 32, 'pid': 123}
+        for phase in ('apply', 'rollback'):
+            states = iter([(1, 0, 4), (1, 0, 5)])
+            active = iter([set(), {instance['unit']}])
+            with (self.subTest(phase=phase), patch.multiple(a, NODERED_OBSERVE_SECONDS=0.10,
+                                                            nodered_root_image=lambda *_: b'policy'),
+                  patch.object(a, 'nodered_instance_folder'), patch.object(a, 'nodered_instance_image', return_value=instance),
+                  patch.object(a, 'nodered_socket_state', side_effect=lambda: next(states, (1, 0, 5))),
+                  patch.object(a, 'nodered_instances', side_effect=lambda _: next(active, set())),
+                  self.assertRaisesRegex(ValueError, 'nodered_mcp_attestation_missing')):
+                a.nodered_observe(base, phase, a.sha(b'policy'), {}, (1, 0, 4))
+            self.assertTrue(list(base.glob(f'nodered-observe-{phase}-*-socket.json')))
+            self.assertFalse(list(base.glob(f'nodered-observe-{phase}-*-complete.json')))
+
+    def test_nodered_attestation_rejects_invalid_mcp_result_and_replay(self):
+        now = a.time.time()
+        window = {'phase': 'apply', 'proof': a.NODERED_MCP_PROOF, 'engine_policy_sha256': '3' * 64,
+                  'policy_response': a.nodered_policy_response_fields({'owner_confirmation_v1': {},
+                                                                     'standing_maintenance_authorized': True}),
+                  'attempt_sha256': '4' * 64, 'issued_at': now, 'expires_at': now + 16}
+        socket_proof = {'invocation_id': '2' * 32, 'observed_at': now + 1}
+        response = self.nodered_response(window)
+        name = 'nodered-observe-apply-' + '1' * 16
+        plan = '1' * 32
+        record = {'plan_id': plan, 'window': name, 'window_sha256': a.digest(window),
+                  'socket_sha256': a.digest(socket_proof), 'uid': 1000, 'at': now + 2,
+                  'response': response, 'response_sha256': a.digest(response)}
+        a.nodered_check_attestation(record, window, socket_proof, plan, name)
+        for bad in ({'policy_sha256': '0' * 64}, {'collection_error': 'failed'}, {'observed_at': now - 1},
+                    {'policy_permission_active': False}, {'authority_revocation_record_present': True},
+                    {'revoked_semantics': 'unconfirmed'}, {'unknown_field': 'must not persist'}):
+            body = {**response, **bad}
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'nodered_mcp_response_invalid'):
+                a.nodered_check_attestation({**record, 'response': body, 'response_sha256': a.digest(body)},
+                                            window, socket_proof, plan, name)
+        for bad in ({'phase': 'rollback'}, {'attempt_sha256': '5' * 64}):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'nodered_mcp_attestation_invalid'):
+                a.nodered_check_attestation(record, {**window, **bad}, socket_proof, plan, name)
+        with self.assertRaisesRegex(ValueError, 'nodered_mcp_attestation_invalid'):
+            a.nodered_check_attestation(record, window, {**socket_proof, 'invocation_id': '3' * 32}, plan, name)
+        legacy = {**window, 'proof': a.NODERED_MCP_PROOF_V1}
+        historical_response = self.nodered_response(legacy)
+        a.nodered_check_attestation({**record, 'uid': 0, 'window_sha256': a.digest(legacy),
+                                     'response': historical_response, 'response_sha256': a.digest(historical_response)},
+                                    legacy, socket_proof, plan, name)
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_nodered_migration_needs_ha_and_observes_apply_and_rollback(self):
+        before, after, draft, final = self.nodered_migration_fixture()
+        ident = self.prepare(self.correction(draft, final))
+        self.fixture.answer = None
+        instance = {'unit': a.NODERED_TEMPLATE.name.replace('@.', '@1-2-3.', 1),
+                    'invocation_id': '2' * 32, 'pid': 123}
+        states = [(1, 0, 4)] * 3 + [(1, 0, 5)] * 3 + [(1, 0, 5)] + [(1, 0, 5)] * 3 + [(1, 0, 6)] * 3
+        active = [set(), {instance['unit']}, set(), set(), set()]
+        check = lambda images: a.sha(images['policy'])
+        read_decision = a.c.read_owner_decision
+        terminal = b'synthetic terminal peer'
+        identities = {**a.c.owner_identities(), 'terminal': a.sha(terminal)}
+
+        def decision(request, uid, now, audit=None):
+            result = read_decision(request, uid, now)
+            if audit is not None and result == 'approved':
+                audit.update(a.read_json(a.c.OWNER_STATE / (request['operation_id'] + '.json')))
+            return result
+
+        with (patch.multiple(a, check_dossier_rounds=lambda *args: None, nodered_quiet=lambda: None,
+                             nodered_manager_pin=lambda pin: None, nodered_verify_phase=check,
+                             nodered_systemctl=lambda *_: ''),
+              patch.object(a.c, 'owner_identities', return_value=identities),
+              patch.object(a.c, 'read_owner_decision', side_effect=decision),
+              patch.object(a, 'record_operation', side_effect=self.nodered_attest_after_socket),
+              patch.object(a, 'nodered_instance_folder'), patch.object(a, 'nodered_instance_image', return_value=instance),
+              patch.object(a, 'nodered_socket_state', side_effect=states),
+              patch.object(a, 'nodered_instances', side_effect=active * 2)):
+            request = a.ask(ident)
+            with self.assertRaisesRegex(ValueError, 'not_approved'):
+                a.apply(ident, request)
+            fixtures.mobile.record_decision(request, 'approved', 'terminal', terminal, ['8' * 64])
+            with self.assertRaisesRegex(ValueError, 'nodered_migration_ha_required'):
+                a.apply(ident, request)
+            self.assertFalse((a.STATE / ident / 'attempt.json').exists())
+            self.assertFalse(self.fixture.ran)
+            (a.c.OWNER_STATE / (request['operation_id'] + '.json')).unlink()
+            self.fixture.answer = 'approved'
+            self.fixture.push(request)
+            self.assertEqual(a.apply(ident, request), 'applied')
+            base = a.STATE / ident
+            self.assertEqual(a.NODERED_TEMPLATE.read_bytes(), after['unit'])
+            self.assertEqual(a.status(ident), 'applied')
+            attempt = a.read_attempt(base)
+            late = attempt['at'] + a.DAY + 10
+            with patch.object(a.time, 'time', return_value=late), self.assertRaisesRegex(ValueError, 'new_plan_required'):
+                a.rollback(ident)
+            self.assertFalse((base / 'rollback-started').exists())
+            with patch.object(a, 'restore', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                a.queued_followup('rollback', ident)
+            self.assertEqual(a.NODERED_TEMPLATE.read_bytes(), after['unit'])
+            program, _, reviewed, candidate = self.successor_drafts()
+            with patch.object(a, 'PROGRAM', program):
+                update = self.prepare(self.correction(reviewed, candidate, delivery='e', evidence=30))
+                update_base, update_plan = a.load(update)
+                with self.assertRaisesRegex(ValueError, 'controller_nodered_migration_in_use'):
+                    a.check_controller_transition(update_base, update_plan)
+                (update_base / 'backup/0').write_bytes(program.read_bytes())
+                program.write_bytes((self.src / 'admin_approval.py').read_bytes())
+                with self.assertRaisesRegex(ValueError, 'controller_nodered_migration_in_use'):
+                    a.check_controller_transition(update_base, update_plan, reverting=True)
+            successor = '7' * 64
+            with (patch.object(a.time, 'time', return_value=late),
+                  patch.object(a, 'LOADED_PROGRAM_SHA256', successor),
+                  patch.object(a, 'check_program_unchanged')):
+                with patch.object(a, 'nodered_reload_and_observe', side_effect=KeyboardInterrupt), \
+                        self.assertRaises(KeyboardInterrupt):
+                    a.queued_followup('rollback', ident)
+                self.assertEqual(a.NODERED_TEMPLATE.read_bytes(), before['unit'])
+                self.assertEqual(a.status(ident), 'uncertain')
+                self.assertEqual(a.queued_followup('rollback', ident), 'rolled_back')
+            self.assertEqual(a.NODERED_TEMPLATE.read_bytes(), before['unit'])
+            self.assertEqual(a.status(ident), 'rolled_back')
+            self.assertEqual(len(list(base.glob('nodered-observe-*-complete.json'))), 2)
+            receipt = json.loads(a.receipt(ident))
+            self.assertEqual(receipt['operation'], a.NODERED_MIGRATION)
+            self.assertEqual(set(receipt['phase_proofs']), {'apply', 'rollback'})
+            self.assertEqual(receipt['phase_proofs']['apply']['program_sha256'], attempt['program_sha256'])
+            self.assertEqual(receipt['phase_proofs']['rollback']['program_sha256'], successor)
+            for phase, proof in receipt['phase_proofs'].items():
+                attestation = a.operation_record(base, proof['window'] + '-mcp')
+                self.assertEqual(proof['response_sha256'], a.digest(attestation['response']))
+                self.assertEqual(proof['phase'], phase)
+            closure = base / 'rollback.json'
+            proof = a.read_json(closure)
+            closure.write_bytes(a.raw({**proof, 'nodered_window': receipt['phase_proofs']['apply']['window']}))
+            self.assertEqual(a.status(ident), 'uncertain')
+            closure.write_bytes(a.raw(proof))
+            self.assertEqual(self.fixture.ran, [])
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_nodered_migration_missing_witness_cannot_close_and_can_retry_return(self):
+        before, _, draft, final = self.nodered_migration_fixture()
+        ident = self.prepare(self.correction(draft, final))
+        instance = {'unit': a.NODERED_TEMPLATE.name.replace('@.', '@1-2-3.', 1),
+                    'invocation_id': '2' * 32, 'pid': 123}
+        with (patch.multiple(a, check_dossier_rounds=lambda *args: None, nodered_quiet=lambda: None,
+                             nodered_manager_pin=lambda pin: None, nodered_verify_phase=lambda images: a.sha(images['policy']),
+                             nodered_systemctl=lambda *_: '', nodered_owner_accepted=lambda *_: True),
+              patch.object(a, 'nodered_instance_folder'), patch.object(a, 'nodered_instance_image', return_value=instance),
+              patch.object(a, 'nodered_socket_state', side_effect=[(1, 0, 2), (1, 0, 3), (1, 0, 3), (1, 0, 4)]),
+              patch.object(a, 'nodered_instances', side_effect=[set(), set()] * 2)):
+            request = a.ask(ident)
+            self.assertEqual(a.apply(ident, request), 'needs_person')
+            base = a.STATE / ident
+            self.assertEqual(a.NODERED_TEMPLATE.read_bytes(), before['unit'])
+            self.assertEqual(a.status(ident), 'needs_person')
+            self.assertFalse(list(base.glob('nodered-observe-*-complete.json')))
+            with a.deployment_queue() as queue:
+                queue.refresh()
+                job, = [row for row in queue.active() if row.get('plan_id') == ident]
+                self.assertEqual(job['state'], 'reconcile')
+            link = a.incident_link(base, a.load(ident)[1], a.read_attempt(base))
+            repair = self.fixture.plan(scripts=('check',), files=[], recovery=link)
+            sent = len(self.fixture.sent)
+            with self.assertRaisesRegex(ValueError, 'nodered_migration_rollback_required'):
+                a.ask(repair)
+            self.assertEqual(len(self.fixture.sent), sent)
+            self.assertFalse(list((a.STATE / repair / 'requests').iterdir()))
+            a.record_operation(base, 'reconciliation', {'fixture': 'old generic claim'})
+            self.assertEqual(a.status(ident), 'uncertain')
+            with (patch.object(a, 'nodered_socket_state', side_effect=[(1, 0, 4)] * 3 + [(1, 0, 5)] * 3),
+                  patch.object(a, 'nodered_instances', side_effect=[set(), {instance['unit']}, set(), set(), set()]),
+                  patch.object(a, 'record_operation', side_effect=self.nodered_attest_after_socket)):
+                self.assertEqual(a.queued_followup('rollback', ident), 'rolled_back')
+            self.assertEqual(a.status(ident), 'rolled_back')
+            self.assertEqual(a.operation_record(base, 'reconciliation'), {'fixture': 'old generic claim'})
+            self.assertEqual(json.loads(a.receipt(ident))['rollback'], a.operation_record(base, 'rollback'))
+            self.assertEqual(self.fixture.ran, [])
+            with a.deployment_queue() as queue:
+                queue.refresh()
+                self.assertFalse([row for row in queue.active() if row.get('plan_id') == ident])
+
+    def test_nodered_observation_rejects_socket_changes_across_reload(self):
+        base = self.fixture.root
+        boot = (1, 0, 4)
+        images = {'policy': a.raw({'engine': {}})}
+        for changed in ((1, 0, 5), (1, 1, 4), (2, 0, 4)):
+            with (self.subTest(changed=changed), patch.multiple(a, nodered_manager_pin=lambda *_: None,
+                                                               nodered_verify_phase=lambda _: a.sha(images['policy'])),
+                  patch.object(a, 'nodered_systemctl') as systemctl,
+                  patch.object(a, 'nodered_instance_folder', return_value=base),
+                  patch.object(a, 'nodered_instances', return_value=set()),
+                  patch.object(a, 'nodered_socket_state', side_effect=[boot, changed]),
+                  self.assertRaisesRegex(ValueError, 'nodered_transition_concurrent')):
+                a.nodered_reload_and_observe(base, 'rollback', images, boot)
+            systemctl.assert_called_once_with('daemon-reload')
+            self.assertFalse(list(base.glob('nodered-observe-*.json')))
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_nodered_connections_between_writes_leave_apply_and_rollback_unconfirmed(self):
+        before, _, draft, final = self.nodered_migration_fixture()
+        ident = self.prepare(self.correction(draft, final))
+        place = a.place
+        accepted = 4
+
+        def place_with_connection(path, *args):
+            nonlocal accepted
+            place(path, *args)
+            if path == a.ADMIN / 'policy.json':
+                accepted += 1  # The connection completes before the next sampling point.
+
+        with (patch.multiple(a, check_dossier_rounds=lambda *_: None, nodered_quiet=lambda: None,
+                             nodered_manager_pin=lambda *_: None, nodered_owner_accepted=lambda *_: True,
+                             nodered_socket_state=lambda: (1, 0, accepted),
+                             nodered_verify_phase=lambda images: a.sha(images['policy'])),
+              patch.object(a, 'nodered_systemctl') as systemctl, patch.object(a, 'place', side_effect=place_with_connection)):
+            self.assertEqual(a.queued_run(ident), 'needs_person')
+        base = a.STATE / ident
+        self.assertEqual(accepted, 6)
+        self.assertEqual(a.NODERED_TEMPLATE.read_bytes(), before['unit'])
+        self.assertEqual(a.status(ident), 'needs_person')
+        self.assertEqual(a.operation_record(base, 'result')['reason'].split('; '), ['nodered_transition_concurrent'] * 2)
+        self.assertFalse(list(base.glob('nodered-observe-*-complete.json')))
+        systemctl.assert_not_called()
+        with a.deployment_queue() as queue:
+            queue.refresh()
+            job, = [row for row in queue.active() if row.get('plan_id') == ident]
+            self.assertEqual(job['state'], 'reconcile')
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_nodered_uncertain_rollback_reacquires_its_exact_queue_turn(self):
+        _, _, draft, final = self.nodered_migration_fixture()
+        ident = self.prepare(self.correction(draft, final))
+        base, plan = a.load(ident)
+        with (patch.multiple(a, check_dossier_rounds=lambda *_: None, nodered_quiet=lambda: None,
+                             nodered_manager_pin=lambda *_: None, nodered_owner_accepted=lambda *_: True,
+                             nodered_socket_state=lambda: (1, 0, 4),
+                             nodered_verify_phase=lambda images: a.sha(images['policy'])),
+              patch.object(a, 'place', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt)):
+            a.queued_run(ident)
+        self.assertEqual(a.status(ident), 'uncertain')
+        resources = a.plan_resources(base, plan)
+        with a.deployment_queue() as queue:
+            queue.refresh()
+            prior, = [row for row in queue.active() if row.get('plan_id') == ident]
+            queue.update(prior, 'reconciled', 'fixture_unbound_incident')
+            competitor = queue.legacy('followup', a.sha(b'fixture competitor'), resources)
+
+        with self.assertRaisesRegex(ValueError, 'nodered_rollback_reservation_required'):
+            a.rollback(ident)
+        with patch.object(a, 'rollback') as rollback:
+            waiting = json.loads(a.queued_followup('rollback', ident))
+            self.assertEqual((waiting['position'], waiting['state']), (2, 'waiting'))
+            rollback.assert_not_called()
+        self.assertFalse((base / 'rollback-started').exists())
+        with a.deployment_queue() as queue:
+            queue.update(competitor, 'cancelled', 'fixture_competitor_finished')
+
+        def interrupted_restore(folder, sealed_plan):
+            self.assertEqual((folder, sealed_plan), (base, plan))
+            with a.deployment_queue() as queue:
+                reservation = queue.lookup('id', waiting['id'])
+                self.assertEqual((reservation['plan_id'], reservation['state'], reservation['resources']),
+                                 (ident, 'reconcile', resources))
+                self.assertEqual(queue.public(reservation)['position'], 1)
+            raise KeyboardInterrupt
+
+        with patch.object(a, 'restore', side_effect=interrupted_restore), self.assertRaises(KeyboardInterrupt):
+            a.queued_followup('rollback', ident)
+        with patch.object(a, 'restore', side_effect=interrupted_restore), self.assertRaises(KeyboardInterrupt):
+            a.queued_followup('rollback', ident)
+        self.assertEqual(a.status(ident), 'uncertain')
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_nodered_interrupted_swap_never_restores_over_a_third_image(self):
+        before, after, draft, final = self.nodered_migration_fixture()
+        ident = self.prepare(self.correction(draft, final))
+        policy_path = a.ADMIN / 'policy.json'
+        place = a.place
+
+        def interrupt(*args):
+            place(*args)
+            raise KeyboardInterrupt
+
+        with patch.multiple(a, check_dossier_rounds=lambda *_: None, nodered_quiet=lambda: None,
+                            nodered_manager_pin=lambda *_: None, nodered_owner_accepted=lambda *_: True,
+                            nodered_socket_state=lambda: (1, 0, 4),
+                            nodered_verify_phase=lambda images: a.sha(images['policy'])):
+            request = a.ask(ident)
+            with patch.object(a, 'place', side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+                a.apply(ident, request)
+            self.assertEqual(a.status(ident), 'uncertain')
+            self.assertEqual(policy_path.read_bytes(), after['policy'])
+            self.assertEqual(a.NODERED_TEMPLATE.read_bytes(), before['unit'])
+            policy_path.write_bytes(b'third image')
+            with self.assertRaisesRegex(ValueError, 'baseline_changed'):
+                a.rollback(ident)
+            self.assertEqual(policy_path.read_bytes(), b'third image')
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_sealed_nodered_migration_blocks_controller_downgrade(self):
+        _, _, draft, final = self.nodered_migration_fixture()
+        self.prepare(self.correction(draft, final))
+        program, installed, reviewed, successor = self.successor_drafts()
+        old = installed.replace(b"NODERED_MIGRATION = 'signed-low-risk-objection-v1'",
+                                b"NODERED_MIGRATION = 'unknown'", 1)
+        self.assertTrue(a.supports_continuity(old))
+        self.assertFalse(a.supports_nodered_migration(old))
+        self.assertTrue(a.supports_nodered_migration(installed))
+        (self.src / 'admin_approval.py').write_bytes(old)
+        item, = successor['files']
+        successor['files'] = [{**item, 'after': [a.sha(old), *item['after'][1:]]}]
+        with patch.multiple(a, PROGRAM=program, check_dossier_rounds=lambda *args: None):
+            ident = self.prepare(self.correction(reviewed, successor, delivery='b', evidence=30))
+            with self.assertRaisesRegex(ValueError, 'controller_nodered_migration_in_use'):
+                a.ask(ident)
+        self.assertEqual((self.fixture.sent, self.fixture.ran), ([], []))
+
+    def test_controller_transition_requires_readable_active_plan_and_keeps_migration_evidence(self):
+        program = self.fixture.file
+        folder = a.STATE / ('e' * 32)
+        folder.mkdir()
+        manifest = folder / 'plan.json'
+        manifest.write_bytes(b'not JSON')
+        with patch.object(a, 'PROGRAM', program):
+            base, plan = a.load(self.fixture.plan())
+            now = a.time.time()
+            with a.exclusive(now + 10), a.house_lock(now + 10):
+                a.check_controller_transition(base, plan)
+                request = folder / 'requests' / ('1' * 32 + '.json')
+                request.parent.mkdir()
+                request.write_bytes(a.raw({'expires_at': now + 60, 'operation_id': '1' * 32}))
+                with self.assertRaisesRegex(ValueError, 'controller_plan_unreadable'):
+                    a.check_controller_transition(base, plan)
+                request.unlink()
+                (folder / 'attempt.json').write_bytes(b'broken attempt')
+                with self.assertRaisesRegex(ValueError, 'controller_plan_unreadable'):
+                    a.check_controller_transition(base, plan)
+                (folder / 'attempt.json').unlink()
+                marker = folder / 'source/nodered-precheck.txt'
+                marker.parent.mkdir()
+                marker.write_bytes(a.nodered_phase(a.PRECHECK))
+                with self.assertRaisesRegex(ValueError, 'controller_nodered_migration_in_use'):
+                    a.check_controller_transition(base, plan)
+                marker.unlink()
+                manifest.write_bytes(a.raw({'nodered_migration': {'kind': a.NODERED_MIGRATION}}))
+                with self.assertRaisesRegex(ValueError, 'controller_nodered_migration_in_use'):
+                    a.check_controller_transition(base, plan)
+
+    def test_controller_return_preserves_reader_for_live_and_closed_legacy_history(self):
+        drafts, final = self.legacy_deployment()
+        legacy = self.prepare(self.bind_correction(self.build(drafts=drafts, legacy=True, legacy_review=DRAFT_MARKER),
+                                                   final))
+        program, installed, reviewed, candidate = self.successor_drafts()
+        older = installed.replace(b'def validate_legacy_deployment_round(', b'def older_controller_fixture(', 1)
+        self.assertTrue(a.supports_continuity(older))
+        self.assertFalse(a.supports_legacy_deployment(older))
+        for plan in (reviewed, candidate):
+            item, = plan['files']
+            item['before'] = [a.sha(older), *item['before'][1:]]
+        successor_bytes = (self.src / 'admin_approval.py').read_bytes()
+        with patch.object(a, 'PROGRAM', program):
+            successor = self.prepare(self.correction(reviewed, candidate, delivery='b', evidence=40))
+            base, plan = a.load(successor)
+            (base / 'backup/0').write_bytes(older)
+            program.write_bytes(successor_bytes)
+
+            def check_return():
+                now = a.time.time()
+                with a.exclusive(now + 10), a.house_lock(now + 10):
+                    a.check_controller_transition(base, plan, reverting=True)
+
+            with self.assertRaisesRegex(ValueError, 'controller_legacy_deployment_in_use'):
+                check_return()
+            reserved, _ = a.reserve_administrative(legacy, None)
+            self.assertIsNotNone(reserved)
+            with self.assertRaisesRegex(ValueError, 'controller_legacy_deployment_in_use'):
+                check_return()
+            manifest = a.STATE / legacy / 'plan.json'
+            original = manifest.read_bytes()
+            manifest.write_bytes(b'not JSON')
+            with self.assertRaisesRegex(ValueError, 'controller_plan_unreadable'):
+                check_return()
+            manifest.write_bytes(original)
+            self.fixture.answer = None
+            request = a.ask(legacy)
+            with self.assertRaisesRegex(ValueError, 'controller_legacy_deployment_in_use'):
+                check_return()
+            self.fixture.answer = 'approved'
+            self.fixture.push(request)
+            self.assertEqual(a.apply(legacy, request), 'applied')
+            with self.assertRaisesRegex(ValueError, 'controller_legacy_deployment_in_use'):
+                check_return()
+            self.assertEqual(a.queued_followup('rollback', legacy), 'rolled_back')
+            with self.assertRaisesRegex(ValueError, 'controller_legacy_deployment_in_use'):
+                check_return()
+            (base / 'backup/0').write_bytes(installed)
+            plan['files'][0]['before'][0] = a.sha(installed)
+            check_return()
+            self.assertEqual(a.status(legacy), 'rolled_back')
+            self.assertEqual(json.loads(a.receipt(legacy))['result'], 'rolled_back')
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_queue_order_maintenance_keeps_the_reader_of_a_sealed_native_migration(self):
+        _, _, draft, final = self.nodered_migration_fixture()
+        self.prepare(self.correction(draft, final))
+        program, installed, _, _ = self.successor_drafts()
+        replacement = b'{ "booking_seconds": 60, "preferred": [] }\n'
+        (self.src / 'order.json').write_bytes(replacement)
+        self.order.chmod(0o600)
+        before = a.live(self.order)
+        with patch.multiple(a, PROGRAM=program, ROOTS=(*a.ROOTS, self.order.parent),
+                            check_dossier_rounds=lambda *_: None):
+            ident = self.fixture.plan(domain='access', files=[{
+                'path': str(self.order), 'source': 'order.json', 'before': before,
+                'after': [a.sha(replacement), *before[1:]]}])
+            self.assertEqual(a.queued_run(ident), 'applied')
+            self.assertEqual(self.order.read_bytes(), replacement)
+            self.assertEqual(program.read_bytes(), installed)
+
     def test_exception_child_is_refused_before_a_release_parent_request(self):
         child = a.digest(a.load(self.prepare())[1])
         path = self.fixture.house / 'release'
@@ -678,6 +1397,128 @@ class ExceptionApproval(unittest.TestCase):
         last['script_targets'].append(service)
         second = {**last, 'script_targets': [str(a.HOUSE / 'nodered/mcp-connections'), service]}
         return [first, second, last, last]
+
+    def legacy_deployment(self, extension='.yaml', mode=0o644):
+        draft = self.service_draft()
+        target = self.path.with_suffix(extension)
+        target.write_bytes(b'old\n')
+        target.chmod(mode)
+        before = a.live(target)
+        old = {'path': str(target), 'before': before, 'after': [a.sha(b'new\n'), *before[1:]],
+               'source': 'guide.md'}
+        (self.src / 'layout.conf').write_bytes(b'layout\n')
+        added = {'path': str(self.path.with_name('layout.conf')), 'before': None,
+                 'after': [a.sha(b'layout\n'), 0o644, *fixtures.ME], 'source': 'layout.conf'}
+        draft.pop('script_targets')
+        draft.update(domain='deployment', files=[old, added])
+        first = {**draft, 'baseline': 'First fixture', 'files': [old], 'scripts': {
+            phase: ref for phase, ref in draft['scripts'].items() if phase != a.PRECHECK}}
+        second = {**draft, 'baseline': 'Second fixture'}
+        final = {**draft, 'files': [old], 'script_targets': [old['path']]}
+        return [first, second, draft], final
+
+    def test_three_marked_deployment_drafts_are_evidence_for_corrected_high_risk_request(self):
+        drafts, final = self.legacy_deployment()
+        plan = self.bind_correction(self.build(drafts=drafts, legacy=True, legacy_review=DRAFT_MARKER), final)
+        ident = self.prepare(plan)
+        base, stored = a.load(ident)
+        for ref, original in zip((r['draft'] for r in stored['review']['rounds']), drafts):
+            self.assertEqual(a.sealed(base, ref['source'], ref['sha256']),
+                             a.raw({**original, 'schema': 1, 'review': DRAFT_MARKER}) + b'\n')
+        self.assertFalse((base / 'source/layout.conf').exists())
+        self.fixture.answer = None
+        request = a.ask(ident)
+        self.assertEqual(request['level'], 'high')
+        self.assertIn(plan['review']['correction']['candidate_sha256'][:12], request['summary']['pt-BR'])
+        with self.assertRaisesRegex(ValueError, 'not_approved'):
+            a.apply(ident, request)
+        self.assertEqual(self.fixture.ran, [])
+        self.fixture.answer = 'approved'
+        self.fixture.push(request)
+        self.assertEqual(a.apply(ident, request), 'applied')
+        self.assertEqual(self.fixture.ran, ['exception-precheck', 'exception-apply', 'exception-check'])
+
+    def test_three_marked_deployment_history_rejects_changes_beyond_the_import_contract(self):
+        drafts, final = self.legacy_deployment()
+        first, second, last = drafts
+        extra = {**second['files'][-1], 'path': str(self.path.with_name('extra.conf'))}
+        protected = {**first['files'][0], 'path': str(a.HOUSE / 'nodered/live.conf')}
+        changed_base = {**second['files'][0], 'before': [a.sha(b'different'), *second['files'][0]['before'][1:]]}
+        for label, history, error in (
+                ('too many additions', [first, {**second, 'files': [*second['files'], extra]}, last],
+                 'exception_scope_changed'),
+                ('missing precheck', [first, {**second, 'scripts': first['scripts']}, last], 'exception_scope_changed'),
+                ('third replaces path', [first, second, {**last, 'files': [last['files'][0], extra]}],
+                 'exception_scope_changed'),
+                ('baseline changes', [first, {**second, 'files': [changed_base, second['files'][1]]}, last],
+                 'exception_scope_changed'),
+                ('protected file', [{**first, 'files': [protected]}, second, last], 'exception_scope_refused'),
+                ('another domain', [{**first, 'domain': 'maintenance'}, second, last], 'exception_scope_refused'),
+                ('four rounds', [*drafts, last], 'exception_scope_refused')):
+            with self.subTest(case=label), self.assertRaisesRegex(ValueError, error):
+                plan = self.build(drafts=history, legacy=True, legacy_review=DRAFT_MARKER)
+                self.prepare(self.bind_correction(plan, final))
+        for change in ({'baseline': 'Different baseline'}, {'script_targets': [last['files'][1]['path']]},
+                       {'scripts': first['scripts']},
+                       {'files': [{**final['files'][0], 'after': [a.sha(b'new\n'), 0o777, *fixtures.ME]}]}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'exception_correction_scope'):
+                plan = self.build(drafts=drafts, legacy=True, legacy_review=DRAFT_MARKER)
+                self.prepare(self.bind_correction(plan, {**final, **change}))
+
+        plan = self.build(drafts=drafts, legacy=True, legacy_review=DRAFT_MARKER)
+        ref = plan['review']['rounds'][0]['draft']
+        body = a.raw({**first, 'schema': 1, 'review': None})
+        (self.src / ref['source']).write_bytes(body)
+        ref['sha256'] = a.sha(body)
+        self.relink(plan['review']['rounds'])
+        with self.assertRaisesRegex(ValueError, 'exception_scope_refused'):
+            self.prepare(self.bind_correction(plan, final))
+        plan = self.build(drafts=drafts, legacy=True, legacy_review=DRAFT_MARKER)
+        final = self.bind_correction(plan, final)
+        del final['review']['correction']
+        with self.assertRaisesRegex(ValueError, 'exception_candidate_changed'):
+            self.prepare(final)
+        self.assertEqual((self.fixture.sent, self.fixture.ran), ([], []))
+
+    def test_legacy_deployment_target_policy_applies_only_to_new_seals(self):
+        for extension, mode in (('.py', 0o644), ('.yaml', 0o755)):
+            with self.subTest(extension=extension, mode=mode):
+                drafts, final = self.legacy_deployment(extension, mode)
+                plan = self.bind_correction(self.build(drafts=drafts, legacy=True, legacy_review=DRAFT_MARKER), final)
+                a.validate(plan)
+                a.check_exception_sources(self.package, plan)
+                with self.assertRaisesRegex(ValueError, 'exception_legacy_target_refused'):
+                    self.prepare(plan)
+
+        path = '/usr/local/sbin/raspberry-ha-config'
+        root_executable = {'path': path, 'before': ['1' * 64, 0o755, 0, 0], 'after': ['2' * 64, 0o755, 0, 0]}
+        prior = {'files': [root_executable]}
+        a.check_legacy_deployment_targets(prior, {**prior, 'script_targets': [path]})
+        changed = {**root_executable, 'after': ['2' * 64, 0o744, 0, 0]}
+        with self.assertRaisesRegex(ValueError, 'exception_legacy_target_refused'):
+            a.check_legacy_deployment_targets(prior, {'files': [changed], 'script_targets': [path]})
+
+    def test_legacy_commitments_are_required_only_for_new_seals(self):
+        drafts, final = self.legacy_deployment()
+        three = self.bind_correction(self.build(drafts=drafts, legacy=True, legacy_review=DRAFT_MARKER), final)
+        with self.assertRaisesRegex(ValueError, 'exception_legacy_history_unconfirmed'):
+            self.prepare(three, fixture_pins=False)
+        admitted = self.prepare(three)
+        self.assertEqual(a.load(admitted)[1], three)
+        self.assertEqual(self.prepare(three, fixture_pins=False), admitted)
+
+        four = self.build(rounds=4, delivery='e', evidence=30)
+        with self.assertRaisesRegex(ValueError, 'exception_legacy_history_unconfirmed'):
+            self.prepare(four, fixture_pins=False)
+        admitted = self.prepare(four)
+        self.assertEqual(a.load(admitted)[1], four)
+        self.assertEqual(self.prepare(four, fixture_pins=False), admitted)
+        five = self.build(rounds=5, delivery='f', evidence=40)
+        a.validate(five)
+        a.check_exception_sources(self.package, five)
+        with self.assertRaisesRegex(ValueError, 'exception_review_limit'):
+            self.prepare(five)
+        self.assertEqual((self.fixture.sent, self.fixture.ran), ([], []))
 
     def test_marked_legacy_telemetry_migration_seals_and_preserves_all_four_negatives(self):
         drafts = self.marked_collector_drafts()
@@ -774,6 +1615,156 @@ class ExceptionApproval(unittest.TestCase):
             self.prepare(self.build(drafts=[first, second, third, last], legacy=True, legacy_review=DRAFT_MARKER))
         self.assertEqual(self.fixture.ran, [])
 
+    def probe_fixture(self):
+        root = self.fixture.root / 'probe-root'
+        root.mkdir(mode=0o755)
+        lib = a.PROBE_HOME
+        agenda = a.PROBE_UNIT_DIR / 'timers.target.wants/raspberry-mcp-probe.timer'
+        status = a.HOUSE / 'homeassistant/.mcp-connections'
+
+        def disk(path):
+            return root / path.relative_to('/')
+
+        for path in (lib.parent, agenda.parent, status.parent):
+            disk(path).mkdir(parents=True, mode=0o755)
+        units = [agenda.parent.parent / name for name in ('raspberry-mcp-probe.timer', 'raspberry-mcp-probe.service',
+                                                         'raspberry-mcp-probe-facts.service')]
+        other = [lib.parent / 'raspberry-throttling/collect.py', a.HOUSE / 'scripts/storage_unused_report.py',
+                 a.HOUSE / 'scripts/storage-maintenance.sh', a.HOUSE / '.gitignore']
+        files = [dict(path=str(path), before=None, after=[a.sha(b'[Unit]\n'), 0o644, 0, 0], source=path.name)
+                 for path in [*units, *other]]
+        plan = self.service_draft(files=files)
+        plan.update(domain='diagnostics', script_targets=[str(path) for path in
+                    (lib / 'probe.py', lib / 'facts.py', status, agenda)],
+                    review={'verdict': 'objected', 'rounds': [{'draft': {'fixture': True}}] * 4})
+        apply_body = b''
+        check_body = b"sha256sum --check --quiet - <<'SUMS'\n"
+        program = b'# inert fixture\n'
+        for name in ('probe', 'facts'):
+            tag = name.upper() + '_SOURCE_END'
+            apply_body += f'cat > "$LIB/{name}.py" <<\'{tag}\'\n'.encode() + program + tag.encode() + b'\n'
+            check_body += f'{a.sha(program)}  {lib / (name + ".py")}\n'.encode()
+        for phase, body in (('apply', apply_body), ('check', check_body + b'SUMS\n')):
+            ref = plan['scripts'][phase]
+            (self.src / ref['source']).write_bytes(body)
+            ref['sha256'] = a.sha(body)
+        original_open = os.open
+
+        def open_at(path, *args, **kwargs):
+            return original_open(root if path == '/' else path, *args, **kwargs)
+
+        self.enterContext(patch.object(a.os, 'open', side_effect=open_at))
+        self.enterContext(patch.object(a, 'ROOTS', (*a.ROOTS, lib.parent, a.PROBE_UNIT_DIR)))
+        return plan, disk, lib, status, agenda
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for file metadata')
+    def test_probe_precheck_only_accepts_the_exact_plan_and_absent_safe_parent(self):
+        plan, disk, lib, status, agenda = self.probe_fixture()
+        a.check_exception_script_targets(plan)
+        for path in (lib, status, agenda):
+            self.assertFalse(disk(path).exists())
+        rounds = plan['review']['rounds']
+        for altered in ({'domain': 'deployment'}, {'files': plan['files'][1:]},
+                        {'review': {'verdict': 'objected', 'rounds': rounds[:3]}},
+                        {'script_targets': [str(lib / 'probe.py')]}):
+            with self.subTest(altered=altered.keys()), self.assertRaises(ValueError):
+                a.check_exception_script_targets({**plan, **altered})
+        disk(lib).symlink_to(disk(lib.parent))
+        with self.assertRaises(ValueError):
+            a.check_exception_script_targets(plan)
+        disk(lib).unlink()
+        disk(lib).mkdir(mode=0o755)
+        with self.assertRaisesRegex(ValueError, 'script_target_scope_invalid'):
+            a.check_exception_script_targets(plan)
+        disk(lib).rmdir()
+        disk(lib.parent).chmod(0o777)
+        with self.assertRaises(ValueError):
+            a.check_exception_script_targets(plan)
+        disk(lib.parent).chmod(0o755)
+        disk(lib.parent).rmdir()
+        with self.assertRaises(ValueError):
+            a.check_exception_script_targets(plan)
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for file metadata')
+    def test_probe_apply_requires_the_after_types_even_when_the_script_succeeds(self):
+        plan, _, _, _, _ = self.probe_fixture()
+        with patch.multiple(a, sealed=lambda *_: b'true\n', execute=lambda *_: 0):
+            a.script(self.package, plan, a.PRECHECK)
+            with self.assertRaisesRegex(ValueError, 'script_target_scope_invalid'):
+                a.script(self.package, plan, 'apply')
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for file metadata')
+    def test_probe_typed_leaves_and_interrupted_timer_removal(self):
+        plan, disk, lib, status, agenda = self.probe_fixture()
+        disk(lib).mkdir(mode=0o755)
+        for name in ('probe.py', 'facts.py'):
+            path = disk(lib / name)
+            path.write_bytes(b'# inert fixture\n')
+            path.chmod(0o644)
+        disk(status).mkdir(mode=0o750)
+        disk(status).chmod(0o750)
+        inode = disk(status).stat()
+        marker = disk(lib / 'status-folder')
+        marker.write_text(f'{inode.st_dev}:{inode.st_ino}\n')
+        marker.chmod(0o600)
+        # Only UID/GID of this synthetic leaf are substituted. All paths,
+        # inode identities, links and mode checks use the real filesystem.
+        os_stat, os_fstat = os.stat, os.fstat
+
+        def owner(info):
+            if not os.path.samestat(info, inode):
+                return info
+            return SimpleNamespace(**{key: getattr(info, key) for key in ('st_dev', 'st_ino', 'st_mode')},
+                                   st_uid=200, st_gid=201)
+
+        timer = disk(agenda.parent.parent / agenda.name)
+        timer.write_bytes(b'[Unit]\n')
+        timer.chmod(0o644)
+        link = disk(agenda)
+        link.symlink_to('../' + agenda.name)
+        with (patch.object(a.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=200, pw_gid=201)),
+              patch.object(a.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=201)),
+              patch.object(a.os, 'stat', side_effect=lambda *args, **kwargs: owner(os_stat(*args, **kwargs))),
+              patch.object(a.os, 'fstat', side_effect=lambda fd: owner(os_fstat(fd)))):
+            def check(stage, witness=None):
+                return a.check_exception_script_targets(plan, stage=stage, witness=witness, base=self.package)
+
+            witness = check('installed')
+            self.assertEqual(check('rollback'), witness)
+            probe = disk(lib / 'probe.py')
+            probe.write_bytes(b'# changed, same owner and mode\n')
+            with self.assertRaisesRegex(ValueError, 'probe_program_unconfirmed'):
+                check('rollback', witness)
+            probe.write_bytes(b'# inert fixture\n')
+            extra = disk(lib / 'unrelated')
+            extra.touch()
+            with self.assertRaisesRegex(ValueError, 'script_target_scope_invalid'):
+                check('rollback', witness)
+            self.assertTrue(extra.exists())
+            extra.unlink()
+            with self.assertRaises(ValueError):
+                a.check_exception_script_targets(plan)
+            link.unlink()
+            link.symlink_to(agenda.parent.parent / agenda.name)
+            witness = check('installed')
+            timer.unlink()
+            with self.assertRaises(ValueError):
+                check('rollback')
+            self.assertEqual(check('rollback', witness), witness)
+            link.unlink()
+            link.symlink_to('/etc/passwd')
+            with self.assertRaises(ValueError):
+                check('rollback', witness)
+            link.unlink()
+            marker.unlink()
+            with self.assertRaises(ValueError):
+                check('rollback', witness)
+            disk(status).rmdir()
+            for path in disk(lib).iterdir():
+                path.unlink()
+            disk(lib).rmdir()
+            check('restored')
+
     def test_tunnel_fileless_with_four_original_reviews_and_repeated_drafts(self):
         draft = self.service_draft()
         plan = self.build(drafts=[draft] * 4, legacy=True)
@@ -804,7 +1795,7 @@ class ExceptionApproval(unittest.TestCase):
             a.ask(three)
         self.fixture.answer = 'declined'
         self.assertEqual(a.queued_run(four), 'declined')
-        with self.assertRaisesRegex(ValueError, 'exception_delivery_sealed'):
+        with self.assertRaisesRegex(ValueError, 'exception_review_limit'):
             self.prepare(self.build(drafts=[draft] * 5, legacy=True))
 
     def test_expired_unanswered_third_is_retired_before_sealing_fourth(self):
