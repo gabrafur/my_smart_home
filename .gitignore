@@ -27,6 +27,9 @@ homeassistant/.git-backup-trigger/
 homeassistant/.daily-update-trigger/
 homeassistant/.router-status/
 homeassistant/.throttling-status/
+# Facts written by the host collectors: MCP connections and Claude usage
+homeassistant/.mcp-connections/
+homeassistant/.claude-usage/
 homeassistant/.router-requests/
 homeassistant/.router-request-*.tmp
 homeassistant/.codex-remote-recovery-trigger/
@@ -135,6 +138,8 @@ nodered/.git-backup-health.json
 nodered/context/
 nodered/notification-history/
 nodered/failure-history/
+# Endereços, chave e nomes dos computadores de trabalho.
+nodered/work-computers/
 nodered/backups/
 nodered/flows.json.bak*
 
@@ -153,6 +158,7 @@ zigbee2mqtt/coordinator_backup.json
 zigbee2mqtt/database.db
 zigbee2mqtt/state.json
 nodered/zigbee-recovery/
+
 zigbee2mqtt/log/
 
 # Portainer contains app database, keys, certs, and Docker state

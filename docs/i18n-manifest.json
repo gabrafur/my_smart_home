@@ -57,6 +57,7 @@
     { "id": "raspberry-mcp-prompts-eva-threads", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/prompts/eva-threads.md", "en": "docs/raspberry-mcp/prompts/eva-threads.en.md" },
     { "id": "eva-threads", "area": "operations", "strategy": "full pair", "pt": "docs/EVA_THREADS.md", "en": "docs/EVA_THREADS.en.md" },
     { "id": "raspberry-mcp-vault", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/vault.md", "en": "docs/raspberry-mcp/vault.en.md" },
+    { "id": "raspberry-mcp-connection-monitor", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/connection-monitor.md", "en": "docs/raspberry-mcp/connection-monitor.en.md" },
     { "id": "raspberry-mcp-remote-connector", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/remote-connector.md", "en": "docs/raspberry-mcp/remote-connector.en.md" },
     { "id": "raspberry-mcp-operations", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/operations.md", "en": "docs/raspberry-mcp/operations.en.md" },
     { "id": "raspberry-mcp-reference-backup-verification", "area": "operations", "strategy": "full pair", "pt": "docs/raspberry-mcp/reference/backup-verification.md", "en": "docs/raspberry-mcp/reference/backup-verification.en.md" },

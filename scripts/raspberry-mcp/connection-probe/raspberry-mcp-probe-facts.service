@@ -1,0 +1,40 @@
+[Unit]
+Description=Keep only the plain facts the MCP connection probe needs from private files
+
+[Service]
+Type=oneshot
+# Root without its powers: it may only read, and only the group of the probe reads the result.
+User=root
+Group=raspberry-mcp-probe
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+RuntimeDirectory=raspberry-mcp-probe-facts
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-mcp-probe/facts.py
+# Of /var/lib only the two state folders exist in here.
+TemporaryFileSystem=/var/lib:ro
+BindReadOnlyPaths=-/var/lib/raspberry-mcp-edge/state -/var/lib/raspberry-vault-edge/state
+UMask=0027
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=none
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+InaccessiblePaths=-/run/docker.sock -/run/dbus/system_bus_socket -/mnt -/srv
+MemoryMax=32M
+TasksMax=4
+CPUQuota=20%
+LimitCORE=0
+TimeoutStartSec=10

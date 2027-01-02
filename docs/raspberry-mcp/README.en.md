@@ -12,6 +12,7 @@ renew grants or certify the execution of a newly connected client.
 | Understand boundaries, dependencies and real portability | [Architecture and authority](architecture.md) |
 | Install the base or connect another client, without exposing credentials | [Installation and connection](installation.md) |
 | Use Bitwarden through ChatGPT/Dots/Claude without exposing passwords (login, rotation, items, SSH, folders) | [Raspberry vault](vault.en.md) |
+| See whether Claude and ChatGPT reach the house | [AI connections monitor](connection-monitor.en.md) |
 | Connect Claude (app/web) through a public URL with OAuth | [Claude remote connector](remote-connector.md) and [installation prompt](prompts/instalar-conector-remoto.md) |
 | Keep Eva's threads apart from the owner's and retain threads | [Eva's threads](../EVA_THREADS.md) and [instruction for the host AI](prompts/eva-threads.md) |
 | Discover tools and validate arguments | [Tools and schemas](tools.md) |

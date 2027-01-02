@@ -1,0 +1,37 @@
+[Unit]
+Description=Test the MCP routes of Claude and ChatGPT and write plain facts for Home Assistant
+# Root never writes for the probe: a separate confined unit leaves the filtered facts. Without them it still runs.
+Wants=raspberry-mcp-probe-facts.service
+After=network-online.target raspberry-mcp-probe-facts.service
+
+[Service]
+Type=oneshot
+User=raspberry-mcp-probe
+Group=raspberry-mcp-probe
+# The same two groups the local gateway has: the MCP socket and the restricted read-only key. They belong to this
+# unit only: the account is not a member. The socket itself accepts any function; what is called is the fixed list in probe.py.
+SupplementaryGroups=raspberry-mcp raspberry-mcp-edgekey
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/raspberry-mcp-probe/probe.py
+ReadWritePaths=/mnt/data/docker/homeassistant/.mcp-connections
+UMask=0027
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+InaccessiblePaths=-/run/docker.sock -/root
+MemoryMax=64M
+TasksMax=8
+CPUQuota=20%
+LimitCORE=0
+TimeoutStartSec=180

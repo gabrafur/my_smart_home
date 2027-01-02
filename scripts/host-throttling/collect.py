@@ -17,6 +17,8 @@ each part optional and reported separately so one failing read never hides the o
   while cooling is requested.
 - "projects_mcp": service manager states for the Projects and Services transports and socket.
   The collector does not connect to the transports or check remote sessions.
+- "host_packages": how many system packages wait for an update, the DietPi version and whether a
+  restart is pending. DietPi counts the packages in its own daily check; nothing here runs apt.
 
 Everything is written atomically to /mnt/data/docker/homeassistant/.throttling-status/status.json,
 read by the container as /config/.throttling-status/status.json. Fixed commands and arguments only;
@@ -59,6 +61,10 @@ UNIT_PROPERTIES = ("Id", "LoadState", "ActiveState", "UnitFileState")
 UNIT_ACTIVE_STATES = {"active", "inactive", "failed", "activating", "deactivating",
                       "reloading", "maintenance", "refreshing"}
 PROJECTS_MCP_OUTPUT_BYTES = 4096
+DIETPI_RUN = "/run/dietpi"
+DIETPI_VERSION = "/boot/dietpi/.version"
+REBOOT_REQUIRED = "/run/reboot-required"
+PACKAGE_CHECK_MAX_AGE_SECONDS = 48 * 3600
 
 
 def vcgencmd(*args):
@@ -329,6 +335,46 @@ def projects_mcp():
             "collected_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds")}
 
 
+def host_packages():
+    """Only what DietPi's own daily check left behind: the marker exists while something waits."""
+    run, now, offered_at = Path(DIETPI_RUN), time.time(), None
+    result = {"status": "ok", "reason": None, "pending": None, "checked_at": None, "dietpi": None,
+              "dietpi_available": None, "reboot_required": Path(REBOOT_REQUIRED).exists(), "collected_at": iso(now)}
+    version = dict(re.findall(r"^G_DIETPI_VERSION_(CORE|SUB|RC)=(\d{1,3})$",
+                              read_bounded(Path(DIETPI_VERSION), 1024).decode("ascii", "replace"), re.M))
+    if len(version) == 3:
+        result["dietpi"] = f"{version['CORE']}.{version['SUB']}.{version['RC']}"
+    offered = read_bounded(run / ".update_available", 32).decode("ascii", "replace").strip()
+    if re.fullmatch(r"\d{1,3}(\.\d{1,3}){1,2}", offered):
+        result["dietpi_available"] = offered
+        try:
+            offered_at = os.stat(run / ".update_available", follow_symlinks=False).st_mtime
+        except OSError:
+            pass
+    marker = run / ".apt_updates"
+    try:
+        # DietPi writes the marker at each count, so its own age is the age of the number.
+        checked = os.stat(marker, follow_symlinks=False).st_mtime
+    except FileNotFoundError:
+        # DietPi skips the count while a new version of itself waits. Otherwise it deletes the marker when nothing
+        # waits, but leaves no proof that it counted: this says "nothing marked", never zero.
+        waiting = result["dietpi_available"] is not None
+        return {**result, "status": "partial", "reason": "package_count_deferred" if waiting else "package_marker_absent"}
+    count = read_bounded(marker, 16).strip()
+    if not count.isdigit() or int(count) > 10_000:
+        return {**result, "status": "partial", "reason": "package_count_unread"}
+    if not 0 <= now - checked <= PACKAGE_CHECK_MAX_AGE_SECONDS:
+        # A version offered after the last count explains why DietPi left the old marker behind.
+        deferred = offered_at is not None and checked < offered_at <= now
+        return {**result, "status": "partial", "reason": "package_count_deferred" if deferred else "package_check_stale"}
+    result["pending"] = int(count)
+    return {**result, "checked_at": iso(checked)}
+
+
+def iso(at):
+    return datetime.fromtimestamp(at, timezone.utc).isoformat(timespec="seconds")
+
+
 def section(producer):
     try:
         return producer()
@@ -348,7 +394,8 @@ def main() -> int:
     body = json.dumps({"throttled_hex": match.group(1).lower(), "collected_at": round(time.time(), 3),
                        "source": "vcgencmd_get_throttled", "schema": 2,
                        "pmic": section(pmic), "kernel_storage": section(kernel_storage),
-                       "board_fan": section(board_fan), "projects_mcp": section(projects_mcp)}).encode()
+                       "board_fan": section(board_fan), "projects_mcp": section(projects_mcp),
+                       "host_packages": section(host_packages)}).encode()
     tmp = os.path.join(TARGET_DIR, ".status.json.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
     try:

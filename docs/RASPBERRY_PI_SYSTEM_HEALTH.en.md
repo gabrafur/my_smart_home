@@ -73,6 +73,20 @@ Storage Health includes the review guidance in both the mobile and persistent
 notifications. The observation expires after seven hours and supports a
 targeted inspection. Any removal requires a separate decision.
 
+### Files no system uses
+
+`scripts/storage_unused_report.py` measures, at most once a day and read-only,
+four groups: folders of finished work in `/home` (unchanged for 7 days), dated
+installation leftovers in `/var/lib` (30 days), the npm download cache and the
+trash. Folders used by a process or service are left out. It is called by
+`scripts/storage-maintenance.sh`, which Node-RED already triggers; it is a
+program because Node-RED cannot see the host's disk.
+
+The report runs since 2027-01-02. With the next dashboards, the result reaches
+`sensor.raspberry_pi_unused_files`, without folder names, and the Disks tab adds what Docker holds unused (`custom:unused-files-card`,
+“Unused, to review”). Nothing is deleted there: each removal is a separate
+request, checked first. Installation leftovers may serve to undo a change.
+
 ### Diagnosis of 2026-08-13
 
 The jump seen in the chart from about 36% to 51% was correlated with

@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 LIB = Path('/usr/local/lib/raspberry-throttling')
 UNITS = Path('/etc/systemd/system')
 STATUS_DIR = Path('/mnt/data/docker/homeassistant/.throttling-status')
-FILES = {'collect.py': (LIB / 'collect.py', 'c6a7673486dff166ded7863da0fa4d280dbafda7a322b458171c76c7aaf87a8d'),
+FILES = {'collect.py': (LIB / 'collect.py', 'b4fb12b2cf3af44813d04b026af0339e42a419d229cad40ca8f886858c7ce23a'),
          'raspberry-throttling-collect.service': (UNITS / 'raspberry-throttling-collect.service', '9c2d1b47909d06ce7d32df413900a27ac15e5ff351c285abe5a6f8b73d857074'),
          'raspberry-throttling-collect.timer': (UNITS / 'raspberry-throttling-collect.timer', '12c8b4d9a12ccbdb18b4ec3a97425b900e62c8ea53aaa6d7594b8edcd1bfc014')}
 

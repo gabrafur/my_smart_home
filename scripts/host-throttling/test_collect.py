@@ -292,12 +292,66 @@ class ProjectsMcp(unittest.TestCase):
         self.assertEqual((response["status"], response["reason"]), ("partial", "unit_state_unconfirmed"))
 
 
+class HostPackages(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (self.root / "run").mkdir()
+        (self.root / "version").write_text("G_DIETPI_VERSION_CORE=10\nG_DIETPI_VERSION_SUB=10\nG_DIETPI_VERSION_RC=2\nG_GITOWNER='PRIVATE'\n")
+        for name, value in {"DIETPI_RUN": "run", "DIETPI_VERSION": "version", "REBOOT_REQUIRED": "reboot"}.items():
+            self.enterContext(mock.patch.object(collect, name, str(self.root / value)))
+        self.enterContext(mock.patch.object(collect.time, "clock_gettime", return_value=86_400))
+
+    def marker(self, text, seconds=3600):
+        path, at = self.root / "run/.apt_updates", collect.time.time() - seconds
+        path.write_text(text)
+        os.utime(path, (at, at))
+
+    def test_waiting_packages_version_and_restart(self):
+        self.marker("2\n")
+        (self.root / "reboot").touch()
+        result = collect.host_packages()
+        self.assertEqual((result["status"], result["pending"], result["dietpi"], result["reboot_required"]), ("ok", 2, "10.10.2", True))
+        self.assertNotIn("PRIVATE", json.dumps(result))
+
+    def test_no_marker_is_never_a_zero_and_an_old_one_never_gets_younger(self):
+        result = collect.host_packages()
+        self.assertEqual((result["status"], result["reason"], result["pending"]), ("partial", "package_marker_absent", None))
+        self.marker("2\n", 49 * 3600)
+        result = collect.host_packages()
+        self.assertEqual((result["status"], result["reason"], result["pending"]), ("partial", "package_check_stale", None))
+
+    def test_a_dietpi_version_waiting_hides_the_package_count(self):
+        (self.root / "run/.update_available").write_text("10.11.0\n")
+        result = collect.host_packages()
+        self.assertEqual((result["dietpi_available"], result["pending"], result["reason"]), ("10.11.0", None, "package_count_deferred"))
+        # The old marker stays behind when DietPi stops at its own update.
+        self.marker("2\n", 49 * 3600)
+        result = collect.host_packages()
+        self.assertEqual((result["pending"], result["reason"]), (None, "package_count_deferred"))
+        self.marker("many", 49 * 3600)
+        self.assertEqual(collect.host_packages()["reason"], "package_count_unread")
+        # An offer older than the count explains nothing, and a recent count still counts.
+        self.marker("2\n", 49 * 3600)
+        before = collect.time.time() - 50 * 3600
+        os.utime(self.root / "run/.update_available", (before, before))
+        self.assertEqual(collect.host_packages()["reason"], "package_check_stale")
+        self.marker("2\n")
+        self.assertEqual(collect.host_packages()["pending"], 2)
+        (self.root / "run/.update_available").unlink()
+        self.marker("many")
+        self.assertIsNone(collect.host_packages()["pending"])
+
+
 class UpgradeCollector(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location("install_collect", HERE / "install.py")
         cls.install = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.install)
+
+    def test_installer_pins_the_current_files(self):
+        for name in self.install.FILES:
+            self.install.source(name)
 
     def test_unit_uses_locked_dedicated_account_with_existing_confinement(self):
         service = (HERE / self.install.SERVICE).read_text()

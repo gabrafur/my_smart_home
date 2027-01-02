@@ -72,6 +72,21 @@ o Storage Health inclui a orientação de revisão no envio ao celular e na
 notificação persistente. A observação vence em sete horas e serve para solicitar
 uma leitura direcionada. Qualquer descarte exige uma decisão separada.
 
+### Arquivos que nenhum sistema usa
+
+`scripts/storage_unused_report.py` mede, no máximo uma vez por dia e só lendo,
+quatro grupos: pastas de trabalho encerradas em `/home` (7 dias paradas),
+sobras de instalação com data em `/var/lib` (30 dias paradas), cache de
+downloads do npm e lixeira. Pastas em uso por um processo ou serviço ficam de
+fora. É chamado por `scripts/storage-maintenance.sh`, que o Node-RED já aciona;
+existe como programa porque o Node-RED não enxerga o disco do host.
+
+O relatório roda desde 02/01/2027. Com os próximos painéis, o resultado chega em
+`sensor.raspberry_pi_unused_files`, sem nomes de pastas, e a aba Discos soma a ele o que o Docker tem sem uso (`custom:unused-files-card`,
+“Sem uso, para revisar”). Nada é apagado por ali: cada descarte é um pedido à
+parte, conferido antes. Sobras de instalação podem servir para desfazer uma
+mudança.
+
 ### Diagnostico de 2026-08-13
 
 O salto observado no grafico de aproximadamente 36% para 51% foi correlacionado

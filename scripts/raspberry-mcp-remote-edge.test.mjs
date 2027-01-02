@@ -4,7 +4,8 @@ import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
-for (const directory of ['scripts/raspberry-mcp/portable-http', 'scripts/raspberry-mcp/remote-edge']) {
+for (const directory of ['scripts/raspberry-mcp/portable-http', 'scripts/raspberry-mcp/remote-edge',
+  'scripts/raspberry-mcp/connection-probe']) {
   test(`loopback MCP transport and OAuth edge tests: ${directory}`, () => {
     const result = spawnSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', directory, '-p', 'test_*.py'], {
       cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8',

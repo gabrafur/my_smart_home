@@ -584,6 +584,7 @@ esac
     assert.ok(metrics.last_filesystem_net_reclaimed_bytes > 0);
     assert.equal(metrics.docker_measurement, null, "fixture report must not probe the live Docker daemon");
     assert.equal(metrics.external_temporary_review, null, "fixture report must not scan host temporary directories");
+    assert.equal(metrics.unused_files, null, "fixture report must not scan the host homes");
     assert.doesNotMatch(fs.readFileSync(item.calls, "utf8"), /prune|image rm|container rm/);
   } finally { removeFixture(item); }
 });
