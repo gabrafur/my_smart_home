@@ -51,11 +51,12 @@ Calendars and lists carry free text. Only two are exposed, and the review never 
 | --- | --- |
 | `presence` | `person`, `device_tracker`, `zone`; phone, watch and earbud sensors (`iphone`, `ipad`, `airpods`, `apple_watch`, `watch_`, `_phone`, `pixel`, `galaxy`, `mobile_app`); location, distance and heading (`_location`, `_geocoded`, `_distance`, `_latitude`, `_longitude`, `_direction_of_travel`, `_zone`); any sensor of the same device as a `device_tracker`, except the vehicle (`vehicle_primary`) |
 | `personal_content` | Calendars and lists other than the two above |
-| `trip_content` | Car trip summaries (`_trip_info`), which may name places |
+| `trip_content` | Car trip summaries (`_trip_info`, `_trips_m`), which may name places |
 | `physical_identifier` | VIN, serial number and MAC (`vehicle_identification_number`, `_serial_number`, `_mac_address`) |
+| `private_name` | Work computer other than the three curated ones (`work_computer`): its name may tell where the owner works |
 | `network_identifier` | IP address (`_ip_address`) |
-| `raw_internal` | Raw metrics and learned IR codes (`_metrics_raw`, `_raw`, `_ir_code`) |
-| `telemetry_noise` | Internal Codex and RTX telemetry (`codex_`, `rtx_`); the Codex account has its own tool |
+| `raw_internal` | Raw metrics and learned IR codes (`_metrics_raw`, `_raw`, `_ir_code`, and the raw facts of the collectors, which Node-RED sums up (`ai_connections_facts`, `claude_usage_facts`) |
+| `telemetry_noise` | Internal Codex and RTX telemetry (`codex_`, `rtx_`); the Codex account has its own tool. Numeric copies of the Claude usage (`claude_week_`, `claude_session_`, `claude_tokens_`): Eva reads all of it in `sensor.claude_usage` |
 | `cloud_duplicate` | Old energy meter readings from the cloud (`kws_306wf_t1_total_power`, `kws_306wf_t1_supply_frequency`): power stays at 0 while the house consumes. Eva reads those of the local meter |
 | `duplicate_alias` | Entity under the car's old name when the same one exists with the `vehicle_primary` role |
 | `stale_unavailable` | Unavailable for more than 7 days (dead integration) |
@@ -79,6 +80,27 @@ remains the seed: its entities keep their curated label and attributes (backup r
 network and coverage, firmware versions...). The others use `friendly_name` as the label and
 the attributes allowed for their domain (for example weather temperature and humidity, update
 versions).
+
+## What every new item must deliver
+
+Owner's decision, 2026-12-31: what the house shows, ChatGPT Dots (Eva) and Claude Duet must also read and
+explain correctly. An item with a device, dashboard, flow or notice only ends when:
+
+1. **State.** The producer publishes an entity with its own state, which tells normal, problem and no
+   reading apart. No reading never becomes normal.
+2. **Reason and time.** Reason, counts and times go out as simple attributes: short text, number or date.
+   Lists and objects serve the dashboard only, because the MCP reading does not deliver them.
+3. **Label.** If the state alone is not enough, the entity joins the curated seed with a Portuguese name and
+   up to 12 attributes. Names of people, places, IPs and identifiers stay out.
+4. **Command.** A new actuator has a written decision: whether the MCP may operate it, with which
+   confirmation and which check afterwards. Never a gate relay.
+5. **Proof.** With the normal, the problem and the no-reading case, the answers of Eva and of Duet match the
+   dashboard in value, reason and time. An item with nothing new to read records that in its evidence.
+6. **Record.** Guide, memory and, when the capability is new, both READMEs change together, in Portuguese
+   and English.
+
+Duet can only pass the proof after [diagnostic parity](raspberry-mcp/remote-connector.en.md#diagnostic-parity-with-dots).
+Until then, check with Eva and leave the Duet part pending, without closing the item.
 
 ## Router: presence by the owner's decision
 

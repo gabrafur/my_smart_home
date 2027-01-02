@@ -36,7 +36,8 @@ def household(extra=()):
         state('sensor.example_iphone_battery_level', '90'),
         state('sensor.example_car_location_last_updated', RECENT),
         state('sensor.garagem_vehicle_primary_recent_trip_info', 'x'),
-        state('sensor.codex_usage', '10'),
+        state('sensor.vehicle_primary_trips_m00', '3'),
+        state('sensor.codex_usage', '10'), state('sensor.claude_tokens_total', '10'),
         state('person.resident_primary', 'home'),
         state('zone.home', '2'),
         state('automation.example', 'on'),
@@ -80,7 +81,7 @@ class ReconcileTests(unittest.TestCase):
         reasons = json.loads((self.dir / 'state' / 'last-run.json').read_text())
         expected = {'sensor.creta_fuel_level': 'duplicate_alias', 'sensor.example_tracker_battery': 'presence',
                     'sensor.example_iphone_battery_level': 'presence', 'sensor.example_car_location_last_updated': 'presence',
-                    'sensor.garagem_vehicle_primary_recent_trip_info': 'trip_content', 'sensor.codex_usage': 'telemetry_noise',
+                    'sensor.garagem_vehicle_primary_recent_trip_info': 'trip_content', 'sensor.vehicle_primary_trips_m00': 'trip_content', 'sensor.codex_usage': 'telemetry_noise', 'sensor.claude_tokens_total': 'telemetry_noise',
                     'person.resident_primary': 'presence', 'zone.home': 'presence', 'automation.example': 'administration',
                     'switch.example_light': 'controlled_by_ha_entities_read', 'input_text.example_prompt': 'free_text',
                     'calendar.example_personal': 'personal_content', 'todo.example_personal': 'personal_content',
@@ -200,6 +201,43 @@ class ReconcileTests(unittest.TestCase):
         self.assertNotIn('filesystem', entities[storage]['attributes'])
         self.assertNotIn('sensor.raspberry_pi_metrics_raw', entities)
         self.assertNotIn('alarm_control_panel.example', entities)
+
+    def test_new_panels_reach_the_assistants_as_simple_values(self):
+        # Owner, 31/12/2026: what the panel shows, the assistants must read and explain. Lists and objects never pass.
+        published = {
+            'sensor.alexa_health': dict(speak_state='offline', listen_state='online', reason='speaker_unavailable',
+                                        announced_at=None, failed_at=None, drops=[{'way': 'speak'}]),
+            'sensor.zigbee_devices': dict(total=16, offline=1, routers=8, weak=0, hidden_offline=0, devices=[{'n': 'private'}]),
+            'sensor.ai_connections_state': dict(checked_at=None, chatgpt_state='ok', claude_state='ok', duet_state='off', duet={'public': True},
+                                                chatgpt_access='full', duet_access='partial', chatgpt_missing=0, duet_missing=19, asks_total=10,
+                                                chatgpt_can=10, duet_can=4, asks=[{'pt': 'x'}], access={'chatgpt': {}}),
+            'sensor.claude_usage': dict(reason=None, read_at=None, week_used=30, week_available=70, week_resets_at=None, session_used=59, session_resets_at=None, pace_per_day=10,
+                                        projected=70, runs_out_at=None, tokens_today=10, tokens_total=4321, days={'values': [1]}),
+            'sensor.guest_network': dict(until=None, started_at=None, guests=2, last_command='on', last_command_at=None, result='confirmed'),
+            'sensor.ai_connections_connectors': dict(checked_at=None, house_chatgpt='ok', house_claude='ok', duet_chatgpt='not_applicable', duet_claude='ok', vault_chatgpt='ok',
+                                                     vault_claude='ok', house_chatgpt_used_at=None, house_claude_used_at=None, duet_claude_used_at=None, vault_chatgpt_used_at=None, vault_claude_used_at=None),
+            'sensor.ai_connections_entities': dict(delivery='ok', reason=None, tested_at=None, read=408, online=400, offline=6, empty=2, late=0,
+                                                   gone=0, error=0, waiting=1, duet_read=None, problems=[{'id': 'sensor.example', 'kind': 'offline'}])}
+        self.run_once(household([state(name, 'x', **attributes) for name, attributes in published.items()]))
+        entities = json.loads(self.policy.read_text())['entities']
+        for name, attributes in published.items():
+            simple = {key for key, value in attributes.items() if not isinstance(value, (list, dict))}
+            self.assertEqual(set(entities[name]['attributes']), simple, name)
+
+    def test_the_private_name_of_a_work_computer_never_leaves(self):
+        # The name can tell where the owner works; the assistants get the state and the times, never free text.
+        own = dict(name='Private name', reason=None, can_wake=True, battery=80, plugged=True, screen=None, last_seen_at=None,
+                   last_command='hibernate', last_command_at=None, result='confirmed', result_reason=None)
+        self.run_once(household([state('sensor.work_computer_%d' % n, 'on', **own) for n in (1, 2, 3)]))
+        entities = json.loads(self.policy.read_text())['entities']
+        for n in (1, 2, 3):
+            self.assertEqual(set(entities['sensor.work_computer_%d' % n]['attributes']), set(own) - {'name', 'reason', 'result_reason'})
+        self.run_once(household([state('sensor.work_computer_%s' % n, 'on', friendly_name='Private name') for n in ('4', '1_2', 'work_pc')]))
+        self.assertNotIn('Private name', self.policy.read_text())
+
+    def test_raw_facts_of_the_collectors_stay_out(self):
+        self.run_once(household([state('sensor.ai_connections_facts'), state('sensor.claude_usage_facts')]))
+        self.assertNotIn('_facts', self.policy.read_text())
 
     def test_local_meter_is_read_and_the_stuck_cloud_power_is_not(self):
         local = ['sensor.kws_306wf_t1_power', 'sensor.kws_306wf_t1_voltage_a', 'sensor.kws_306wf_t1_total_energy']

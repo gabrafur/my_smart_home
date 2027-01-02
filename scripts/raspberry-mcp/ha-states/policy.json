@@ -148,6 +148,143 @@
     "monitored_device_count"
    ]
   },
+  "sensor.alexa_health": {
+   "label": "Conexões da Alexa",
+   "attributes": [
+    "speak_state",
+    "listen_state",
+    "reason",
+    "announced_at",
+    "failed_at"
+   ]
+  },
+  "sensor.zigbee_devices": {
+   "label": "Aparelhos Zigbee no ar",
+   "attributes": [
+    "total",
+    "offline",
+    "routers",
+    "weak",
+    "hidden_offline"
+   ]
+  },
+  "sensor.ai_connections_state": {
+   "label": "Conexões de IA com a casa",
+   "attributes": [
+    "checked_at",
+    "chatgpt_state",
+    "claude_state",
+    "duet_state",
+    "chatgpt_access",
+    "duet_access",
+    "chatgpt_missing",
+    "duet_missing",
+    "asks_total",
+    "chatgpt_can",
+    "duet_can"
+   ]
+  },
+  "sensor.guest_network": {
+   "label": "Rede de convidados",
+   "attributes": [
+    "until",
+    "started_at",
+    "guests",
+    "last_command",
+    "last_command_at",
+    "result"
+   ]
+  },
+  "sensor.work_computer_1": {
+   "label": "Computador de trabalho 1",
+   "attributes": [
+    "can_wake",
+    "battery",
+    "plugged",
+    "screen",
+    "last_seen_at",
+    "last_command",
+    "last_command_at",
+    "result"
+   ]
+  },
+  "sensor.work_computer_2": {
+   "label": "Computador de trabalho 2",
+   "attributes": [
+    "can_wake",
+    "battery",
+    "plugged",
+    "screen",
+    "last_seen_at",
+    "last_command",
+    "last_command_at",
+    "result"
+   ]
+  },
+  "sensor.work_computer_3": {
+   "label": "Computador de trabalho 3",
+   "attributes": [
+    "can_wake",
+    "battery",
+    "plugged",
+    "screen",
+    "last_seen_at",
+    "last_command",
+    "last_command_at",
+    "result"
+   ]
+  },
+  "sensor.ai_connections_connectors": {
+   "label": "Conectores da casa no ChatGPT e no Claude",
+   "attributes": [
+    "checked_at",
+    "house_chatgpt",
+    "house_claude",
+    "duet_chatgpt",
+    "duet_claude",
+    "vault_chatgpt",
+    "vault_claude",
+    "house_chatgpt_used_at",
+    "house_claude_used_at",
+    "duet_claude_used_at",
+    "vault_chatgpt_used_at",
+    "vault_claude_used_at"
+   ]
+  },
+  "sensor.ai_connections_entities": {
+   "label": "Entidades que a Eva lê pelo MCP",
+   "attributes": [
+    "delivery",
+    "reason",
+    "tested_at",
+    "read",
+    "online",
+    "offline",
+    "empty",
+    "late",
+    "gone",
+    "error",
+    "waiting",
+    "duet_read"
+   ]
+  },
+  "sensor.claude_usage": {
+   "label": "Uso do plano do Claude",
+   "attributes": [
+    "reason",
+    "read_at",
+    "week_used",
+    "week_available",
+    "week_resets_at",
+    "session_used",
+    "session_resets_at",
+    "pace_per_day",
+    "projected",
+    "runs_out_at",
+    "tokens_today",
+    "tokens_total"
+   ]
+  },
   "input_boolean.nodered_runtime_incident": {
    "label": "Incidente no Node-RED",
    "attributes": []

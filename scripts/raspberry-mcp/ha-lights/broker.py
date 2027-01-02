@@ -43,7 +43,11 @@ TARGET = re.compile(r'[a-z0-9_]{1,64}')
 DENIED_ENTITIES = frozenset({'script.raspberry_desligar', 'script.raspberry_reiniciar', 'switch.rele_acionador_portao',
                              'switch.rele_abertura_portao_pedestre', 'button.acionar_portao_de_pedestres',
                              'script.portao_garagem_acionar', 'script.portao_garagem_pulso',
-                             'switch.zigbee2mqtt_bridge_permit_join'})
+                             'switch.zigbee2mqtt_bridge_permit_join',
+                             # The guest Wi-Fi has no password: only the dashboard and Node-RED open it.
+                             'script.rede_convidados', 'script.roteador_rede_convidados',
+                             # Same infrared topic as the bedroom buttons: one path only for the assistants.
+                             'climate.ar_condicionado_quarto_principal'})
 DENIED_SUFFIX = ('_restart', '_reboot', '_core_restart')
 # Main switch of the house energy meter: cuts the power of the whole house. Listed, never called (owner decision).
 MAIN_SWITCH = 'switch.kws_306wf_t1'

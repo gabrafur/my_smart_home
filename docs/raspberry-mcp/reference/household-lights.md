@@ -162,7 +162,10 @@ Negado no código, não na política: `script.raspberry_desligar`,
 pedestres (`switch.rele_abertura_portao_pedestre`) e seu botão (`button.acionar_portao_de_pedestres`),
 que a Eva não aciona, e a janela de pareamento
 do Zigbee (`switch.zigbee2mqtt_bridge_permit_join`, decisão do proprietário em 05/12/2026: abri-la
-admite aparelhos desconhecidos na malha). Também é recusada a chave geral do
+admite aparelhos desconhecidos na malha). O termostato do quarto principal
+(`climate.ar_condicionado_quarto_principal`) também é negado: ele envia o mesmo comando infravermelho dos
+botões, que são o único caminho da Eva. Os dois scripts da rede de convidados (`script.rede_convidados` e
+`script.roteador_rede_convidados`) são negados porque essa rede não tem senha: só o painel e o Node-RED a abrem. Também é recusada a chave geral do
 medidor de energia (`switch.kws_306wf_t1`, motivo `main_switch_read_only`), que corta a luz da casa.
 A leitura dela, os limites e os botões de zerar continuam disponíveis. Os demais switches do coordenador SMLIGHT, inclusive a
 atualização automática, continuam controláveis. O portão abre

@@ -51,11 +51,12 @@ Agenda e listas trazem texto livre. Só duas são expostas, e a revisão não ac
 | --- | --- |
 | `presence` | `person`, `device_tracker`, `zone`; sensores de celulares, relógios e fones (`iphone`, `ipad`, `airpods`, `apple_watch`, `watch_`, `_phone`, `pixel`, `galaxy`, `mobile_app`); localização, distância e direção (`_location`, `_geocoded`, `_distance`, `_latitude`, `_longitude`, `_direction_of_travel`, `_zone`); qualquer sensor do mesmo aparelho de um `device_tracker`, exceto o veículo (`vehicle_primary`) |
 | `personal_content` | Calendários e listas fora das duas acima |
-| `trip_content` | Resumos de viagem do carro (`_trip_info`), que podem trazer lugares |
+| `trip_content` | Resumos de viagem do carro (`_trip_info`, `_trips_m`), que podem trazer lugares |
 | `physical_identifier` | Chassi, número de série e MAC (`vehicle_identification_number`, `_serial_number`, `_mac_address`) |
+| `private_name` | Computador de trabalho fora dos três curados (`work_computer`): o nome pode dizer onde o proprietário trabalha |
 | `network_identifier` | Endereço IP (`_ip_address`) |
-| `raw_internal` | Métricas brutas e códigos IR aprendidos (`_metrics_raw`, `_raw`, `_ir_code`) |
-| `telemetry_noise` | Telemetria interna do Codex e da RTX (`codex_`, `rtx_`); a conta do Codex tem ferramenta própria |
+| `raw_internal` | Métricas brutas e códigos IR aprendidos (`_metrics_raw`, `_raw`, `_ir_code`, e os fatos brutos dos coletores, que o Node-RED resume: `ai_connections_facts`, `claude_usage_facts`) |
+| `telemetry_noise` | Telemetria interna do Codex e da RTX (`codex_`, `rtx_`); a conta do Codex tem ferramenta própria. Cópias numéricas do uso do Claude (`claude_week_`, `claude_session_`, `claude_tokens_`): a Eva lê tudo em `sensor.claude_usage` |
 | `cloud_duplicate` | Leituras antigas do medidor de energia pela nuvem (`kws_306wf_t1_total_power`, `kws_306wf_t1_supply_frequency`): a potência fica em 0 com a casa consumindo. A Eva lê as do medidor local |
 | `duplicate_alias` | Entidade com nome antigo do carro quando existe a mesma com o papel `vehicle_primary` |
 | `stale_unavailable` | Indisponível há mais de 7 dias (integração morta) |
@@ -79,6 +80,27 @@ continua valendo como semente: as entidades dela mantêm o rótulo e os atributo
 (resultados de backup, rede Zigbee, cobertura Zigbee, versões de firmware...). As demais usam o
 `friendly_name` como rótulo e os atributos permitidos do domínio (por exemplo temperatura e
 umidade do tempo, versões das atualizações).
+
+## O que todo item novo precisa entregar
+
+Decisão do proprietário, 31/12/2026: o que a casa mostra, o ChatGPT Dots (Eva) e o Claude Duet também
+precisam ler e explicar certo. Um item com aparelho, painel, fluxo ou aviso só termina quando:
+
+1. **Estado.** O produtor publica uma entidade com estado próprio, que diferencia normal, problema e sem
+   leitura. Sem leitura nunca vira normal.
+2. **Motivo e hora.** Motivo, contagens e horários saem como atributos simples: texto curto, número ou
+   data. Listas e objetos servem só ao painel, porque a leitura do MCP não os entrega.
+3. **Rótulo.** Se o estado sozinho não basta, a entidade entra na semente curada com nome em português e
+   até 12 atributos. Nome de pessoa, lugar, IP e identificador ficam fora.
+4. **Comando.** Atuador novo tem decisão escrita: se o MCP pode acionar, com qual confirmação e qual
+   conferência depois. Relé de portão nunca.
+5. **Prova.** Com o caso normal, o de problema e o sem leitura, a resposta da Eva e a do Duet batem com o
+   painel, com valor, motivo e hora. Item sem parte nova para ler registra isso na evidência.
+6. **Registro.** Guia, memória e, quando a capacidade é nova, os dois READMEs mudam juntos, em português e
+   inglês.
+
+O Duet só cumpre a prova depois da [paridade de diagnóstico](raspberry-mcp/remote-connector.md#paridade-de-diagnóstico-com-os-dots).
+Até lá, confira com a Eva e deixe a parte do Duet como pendente, sem dar o item por concluído.
 
 ## Roteador: presença por decisão do proprietário
 

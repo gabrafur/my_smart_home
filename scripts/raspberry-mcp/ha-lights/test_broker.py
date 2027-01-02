@@ -139,6 +139,8 @@ class BrokerTests(unittest.TestCase):
 
             for entity in sorted(b.DENIED_ENTITIES):
                 domain = entity.split('.')[0]
+                if domain not in kinds:
+                    continue  # No action kind takes this domain, so the policy cannot name it.
                 with self.subTest(entity=entity):
                     self.assertEqual(refusal('actions', {'entity_id': entity, 'kind': kinds[domain]}), 'policy_action_denied')
                     if domain == 'switch':
@@ -253,7 +255,8 @@ class HouseTests(unittest.TestCase):
                            'switch.rele_acionador_portao': 'off', 'switch.rele_abertura_portao_pedestre': 'off',
                            'button.acionar_portao_de_pedestres': 'unknown',
                            'script.raspberry_desligar': 'off',
-                           'button.zigbee2mqtt_bridge_restart': 'unknown', 'switch.zigbee2mqtt_bridge_permit_join': 'off', 'sensor.temp': '20'})
+                           'button.zigbee2mqtt_bridge_restart': 'unknown', 'switch.zigbee2mqtt_bridge_permit_join': 'off', 'sensor.temp': '20',
+                           'climate.ar_condicionado_quarto_principal': 'cool'})
 
     def run_req(self, req, policy=POLICY):
         return b.handle(req, policy, self.ha, self.ledger, self.clock, self.clock.sleep)
@@ -395,6 +398,8 @@ class HouseTests(unittest.TestCase):
                     hreq('button', 'press', 'button.acionar_portao_de_pedestres'),
                     hreq('switch', 'toggle', 'switch.rele_abertura_portao_pedestre'), hreq('script', 'turn_on', 'script.raspberry_desligar'),
                     hreq('switch', 'turn_on', 'switch.zigbee2mqtt_bridge_permit_join'),
+                    *(hreq('climate', service, 'climate.ar_condicionado_quarto_principal') for service in POLICY['generic']['domains']['climate']),
+                    hreq('script', 'turn_on', 'script.rede_convidados'), hreq('script', 'turn_on', 'script.roteador_rede_convidados'),
                     hreq('button', 'press', 'button.zigbee2mqtt_bridge_restart'), hreq('light', 'reload', 'light.sala'),
                     hreq('sensor', 'turn_on', 'sensor.temp'), hreq('light', 'turn_on', 'switch.x'),
                     hreq('light', 'turn_on', 'light.sala', {'entity_id': 'x'}), hreq('light', 'turn_on', 'light.sala', {'brightness': {'a': 1}}),
@@ -426,6 +431,7 @@ class HouseTests(unittest.TestCase):
         self.assertNotIn('sensor.temp', ids)
         self.assertNotIn('button.zigbee2mqtt_bridge_restart', ids)
         self.assertNotIn('switch.zigbee2mqtt_bridge_permit_join', ids)
+        self.assertNotIn('climate.ar_condicionado_quarto_principal', ids)
         self.assertNotIn('switch.rele_abertura_portao_pedestre', ids)
         self.assertNotIn('button.acionar_portao_de_pedestres', ids)
 

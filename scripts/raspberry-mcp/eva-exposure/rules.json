@@ -66,7 +66,7 @@
    "reason": "presence"
   },
   {
-   "pattern": "_trip_info$",
+   "pattern": "(_trip_info$|_trips_m)",
    "reason": "trip_content"
   },
   {
@@ -78,11 +78,15 @@
    "reason": "network_identifier"
   },
   {
-   "pattern": "(_metrics_raw|_raw$|_ir_code$)",
+   "pattern": "^work_computer",
+   "reason": "private_name"
+  },
+  {
+   "pattern": "(_metrics_raw|_raw$|_ir_code$|^ai_connections_facts$|^claude_usage_facts$)",
    "reason": "raw_internal"
   },
   {
-   "pattern": "^(codex_|rtx_)",
+   "pattern": "^(codex_|rtx_|claude_week_|claude_session_|claude_tokens_)",
    "reason": "telemetry_noise"
   },
   {

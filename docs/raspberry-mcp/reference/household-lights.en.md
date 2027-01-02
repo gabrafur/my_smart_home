@@ -167,7 +167,11 @@ assistant cannot take down its own Raspberry), the garage gate relay
 the pedestrian gate relay (`switch.rele_abertura_portao_pedestre`) and its
 button (`button.acionar_portao_de_pedestres`), which the assistant does not
 drive, and the Zigbee pairing window
-(`switch.zigbee2mqtt_bridge_permit_join`). The main switch of the energy meter
+(`switch.zigbee2mqtt_bridge_permit_join`). The bedroom thermostat
+(`climate.ar_condicionado_quarto_principal`) is denied too: it sends the same
+infrared command as the buttons, the only path of the assistant. The two
+guest network scripts (`script.rede_convidados` and `script.roteador_rede_convidados`) are denied because that
+network has no password: only the dashboard and Node-RED open it. The main switch of the energy meter
 (`switch.kws_306wf_t1`, reason `main_switch_read_only`) is also refused,
 because it cuts the power of the house. It stays readable, and the meter
 limits and reset buttons stay available.
