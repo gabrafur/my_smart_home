@@ -113,6 +113,10 @@ No tab scrolls on these screens.
   each tile, or a tap on the video of the single view, opens full screen with
   the tile's picture at once and switches to HD when it starts. On iPhone, which
   has no full screen for pages, the video covers the whole page.
+- **Always lying down (owner, 2027-01-02).** With the phone or tablet upright, or
+  with its rotation locked, full screen turns the picture and its buttons by 90
+  degrees: turn the device to the left, with no need to unlock the rotation. On a
+  computer the picture does not turn. The video uses the full height, on black.
 - **Gate on the garage camera (owner, 2026-12-31).** The page of camera 07 and
   its full screen, opened from any dashboard, show whether the car gate is open
   or closed and the **Open or close** button. It presses the same button as

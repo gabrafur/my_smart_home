@@ -2820,7 +2820,7 @@ const movingVideo = (root, now = performance.now()) => {
 class CameraGate {
   constructor(config, english, live) {
     Object.assign(this, {config, live, t: (pt, eng) => english ? eng : pt, element: document.createElement("div")});
-    this.element.style.cssText = "position:absolute;left:max(8px,env(safe-area-inset-left));bottom:max(4px,env(safe-area-inset-bottom));max-width:calc(100% - 60px);box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:4px 4px 4px 10px;border-radius:12px;background:rgba(0,0,0,.72);color:#fff;font-size:14px;line-height:1.3;z-index:2";
+    this.element.style.cssText = "position:absolute;left:max(8px,var(--cam-left,0px));bottom:max(4px,var(--cam-bottom,0px));max-width:calc(100% - max(8px,var(--cam-left,0px)) - max(8px,var(--cam-right,0px)));box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:4px 4px 4px 10px;border-radius:12px;background:rgba(0,0,0,.72);color:#fff;font-size:14px;line-height:1.3;z-index:2";
     this.element.addEventListener("click", (event) => {
       event.stopPropagation();
       const action = event.target.closest("button")?.dataset.gate;
@@ -2867,6 +2867,22 @@ class CameraGate {
     this.html = this.element.innerHTML = html;
   }
 }
+// The stage always lies down, like a video app: a phone held upright, or with its rotation locked, gets the picture
+// turned by 90 degrees, with the top of the picture on the right edge, and the safe areas turn with it.
+// Home Assistant's players stop 97 px before the bottom of the page and sit on a rounded grey card: both are taken away.
+// A computer never turns it, even with a touch screen. An iPad calls itself a Macintosh.
+const isMobile = (nav) => /Android|iPhone|iPad|iPod/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
+const FULL_STYLE = `
+  .cam-stage{--cam-w:100vw;--cam-h:100vh;--cam-left:env(safe-area-inset-left);--cam-right:env(safe-area-inset-right);--cam-top:env(safe-area-inset-top);--cam-bottom:env(safe-area-inset-bottom);
+    position:absolute;left:0;top:0;width:var(--cam-w);height:var(--cam-h);display:grid;place-items:center;overflow:hidden;background:#000}
+  .cam-frame{width:min(var(--cam-w),calc(var(--cam-h) * 16 / 9));position:relative;pointer-events:none;
+    --video-max-height:none;--ha-card-background:#000;--ha-card-border-radius:0;--ha-card-border-width:0;--ha-card-box-shadow:none}
+  @supports (height:100dvh){.cam-stage{--cam-h:100dvh}}
+  @media (orientation:portrait){
+    .cam-stage.mobile{--cam-w:100vh;--cam-h:100vw;--cam-left:env(safe-area-inset-top);--cam-right:env(safe-area-inset-bottom);--cam-top:env(safe-area-inset-right);--cam-bottom:env(safe-area-inset-left);
+      left:100%;transform-origin:0 0;transform:rotate(90deg)}
+    @supports (height:100dvh){.cam-stage.mobile{--cam-w:100dvh}}
+  }`;
 class CameraStillCard extends HTMLElement {
   setConfig(config) {
     const {type, card, label, gate, ...native} = config;
@@ -2965,14 +2981,17 @@ class CameraStillCard extends HTMLElement {
   // iPhone has no full screen for a page, so there the dialog itself covers the whole page.
   openFull() {
     if (this.full || !this.helpers || !this._hass) return;
-    const dialog = document.createElement("dialog"), layer = document.createElement("div");
+    const dialog = document.createElement("dialog"), layer = document.createElement("div"), stage = document.createElement("div");
     dialog.style.cssText = "width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000";
-    layer.style.cssText = "position:relative;width:100%;height:100%;background:#000;display:grid;place-items:center;overflow:hidden";
+    layer.style.cssText = "position:relative;width:100%;height:100%;background:#000;overflow:hidden";
+    stage.className = isMobile(navigator) ? "cam-stage mobile" : "cam-stage";
+    layer.innerHTML = `<style>${FULL_STYLE}</style>`;
+    layer.append(stage);
     dialog.append(layer);
-    layer.innerHTML = `<video muted autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"></video>
-      <div style="width:min(100vw,177.78vh);opacity:.001;position:relative;pointer-events:none"></div>
-      <button type="button" style="position:absolute;left:max(12px,env(safe-area-inset-left));top:max(12px,env(safe-area-inset-top));width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:12px;background:rgba(0,0,0,.55);color:#fff;cursor:pointer"><ha-icon icon="mdi:close"></ha-icon></button>`;
-    const [video, frame, close] = layer.children, now = playingVideo(this.card);
+    stage.innerHTML = `<video muted autoplay playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"></video>
+      <div class="cam-frame" style="opacity:.001"></div>
+      <button type="button" style="position:absolute;left:max(12px,var(--cam-left));top:max(12px,var(--cam-top));width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:12px;background:rgba(0,0,0,.55);color:#fff;cursor:pointer"><ha-icon icon="mdi:close"></ha-icon></button>`;
+    const [video, frame, close] = stage.children, now = playingVideo(this.card);
     video.muted = true;
     if (now?.srcObject) video.srcObject = now.srcObject;
     else if (now) {
@@ -2998,7 +3017,7 @@ class CameraStillCard extends HTMLElement {
     }) : null;
     if (gate) {
       gate.update(this._hass);
-      layer.append(gate.element);
+      stage.append(gate.element);
     }
     const pulse = gate && setInterval(() => gate.update(), 500); // The notice comes back when the picture stops.
     const watch = setInterval(() => {
@@ -3034,3 +3053,54 @@ class CameraStillCard extends HTMLElement {
   }
 }
 if (!customElements.get("camera-still-card")) customElements.define("camera-still-card", CameraStillCard);
+// The dashboards changed address, and each account keeps its own first page and sidebar with the old ones.
+// Only the account's own session may write them, so the first open of any dashboard moves them, once.
+const MOVED_PAGES = {"painel-casa": "house-home-pt", "casa-en": "house-home", "creta-viagens": "house-car-pt", "creta-en": "house-car", "painel-sistema": "house-system"};
+// The copies of the other language leave the sidebar. System has only one version, and history goes as the owner asked.
+const OTHER_LANGUAGE = {
+  en: ["house-home-pt", "house-car-pt", "house-cameras-pt", "painel-seguranca", "history"],
+  pt: ["house-home", "house-car", "house-cameras", "seguranca-en"]};
+const movedAccount = (core, bar, panels, language) => {
+  const old = (page) => Object.hasOwn(MOVED_PAGES, page) && Object.hasOwn(panels, MOVED_PAGES[page]);
+  const move = (list) => [...new Set((list ?? []).map((page) => old(page) ? MOVED_PAGES[page] : page))];
+  const result = {}, first = move([core?.default_panel])[0], english = /^en/.test(language ?? "");
+  if (old(core?.default_panel)) result.core = {...core, default_panel: first};
+  if (!result.core && ![...(bar?.panelOrder ?? []), ...(bar?.hiddenPanels ?? [])].some(old)) return result;
+  const order = move(bar?.panelOrder);
+  const others = Object.hasOwn(panels, "house-home") ? [...OTHER_LANGUAGE[english ? "en" : "pt"], ...(english ? ["seguranca-en"] : [])] : [];
+  // The page the account opens first is never hidden.
+  const hidden = [...new Set([...move(bar?.hiddenPanels), ...others])].filter((page) => page !== first);
+  const cameras = english ? "house-cameras" : "house-cameras-pt", car = order.indexOf(english ? "house-car" : "house-car-pt");
+  if (car >= 0 && !order.includes(cameras)) order.splice(car + 1, 0, cameras);
+  const sidebar = {...bar, panelOrder: order, hiddenPanels: hidden};
+  if (JSON.stringify(sidebar) !== JSON.stringify(bar)) result.sidebar = sidebar;
+  return result;
+};
+// Each key is read again right before it is saved, and a change that arrives meanwhile from another window wins:
+// Home Assistant reports every save in order, so what was replaced in those milliseconds goes back.
+const moveAccountPages = async (hass) => {
+  const ask = (type, data) => hass.connection.sendMessagePromise({type: `frontend/${type}_user_data`, ...data});
+  const read = async (key) => (await ask("get", {key})).value;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const key of ["sidebar", "core"]) {
+    const seen = [], stop = await hass.connection.subscribeMessage((event) => seen.push(event.value), {type: "frontend/subscribe_user_data", key});
+    try {
+      const core = key === "core" ? seen.at(-1) : await read("core");
+      const mine = movedAccount(core, key === "core" ? null : seen.at(-1), hass.panels, hass.locale?.language ?? hass.language)[key];
+      if (!mine) continue;
+      const at = seen.length;
+      await ask("set", {key, value: mine});
+      const after = seen.slice(at), theirs = after.filter((value) => !same(value, mine)).at(-1);
+      if (theirs !== undefined && same(after.at(-1), mine)) await ask("set", {key, value: theirs});
+    } finally { stop(); }
+  }
+};
+if (document.querySelector) {
+  let tries = 0;
+  const wait = setInterval(() => {
+    const hass = document.querySelector("home-assistant")?.hass;
+    if (!(hass?.connection && hass.panels && hass.user) && ++tries < 60) return;
+    clearInterval(wait);
+    if (hass?.connection) moveAccountPages(hass).catch(() => { /* the next open tries again */ });
+  }, 500);
+}

@@ -26,7 +26,9 @@ O painel Casa é o padrão do sistema (dado de sistema `frontend` ›
 `core.default_panel = house-home-pt`). A conta do administrador usa o perfil em
 inglês, com padrão pessoal `house-home` e os painéis em português ocultos na sua
 barra lateral; os moradores usam o perfil em português e não veem as cópias em
-inglês.
+inglês. Uma conta que ainda guarda os endereços antigos é corrigida uma vez, pela
+própria sessão, ao abrir qualquer painel (`moveAccountPages`, em
+`house-usage-cards.js`); as outras escolhas dela ficam.
 
 **Endereços.** Desde 27/12/2026, por decisão do proprietário, os endereços são sempre em inglês, nos
 dois idiomas. A cópia em português termina em `-pt` e usa os mesmos caminhos de aba. O teste

@@ -116,6 +116,10 @@ Nenhuma aba rola nessas telas.
   ou um toque no vídeo da vista individual, abre a tela cheia já com a imagem
   do bloco e troca para o HD quando ele começa. No iPhone, que não oferece
   tela cheia para páginas, o vídeo ocupa a página inteira.
+- **Sempre deitada (dono, 02/01/2027).** Com o celular ou o tablet em pé, ou com
+  a rotação travada, a tela cheia gira a imagem e os botões em 90 graus: basta
+  virar o aparelho para a esquerda, sem destravar a rotação. No computador a
+  imagem não gira. O vídeo usa toda a altura, em fundo preto.
 - **Portão na câmera da garagem (dono, 31/12/2026).** A página da câmera 07 e a
   tela cheia dela, aberta de qualquer painel, mostram se o portão dos carros
   está aberto ou fechado e o botão **Abrir ou fechar**. Ele aciona o mesmo

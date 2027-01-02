@@ -104,6 +104,29 @@ class SecurityViews(unittest.TestCase):
                 h.security_views('apply', 'painel-seguranca', 'a'*64, 'b'*64)
 
 
+class FrontPage(unittest.TestCase):
+    CARD = '/local/house-usage-cards.js?v=0123456789ab'
+
+    def ask(self, mode='apply', card=CARD, phase=None, code=0):
+        group = f'0::/system.slice/raspberry-admin-approval-0123456789ab-{phase or mode}.service'
+        with patch.object(h.Path, 'read_text', return_value=group), patch.object(h, 'session', return_value='segredo'), \
+                patch.object(h.subprocess, 'run') as run:
+            run.return_value.returncode = code
+            return h.front_page(mode, card), run
+
+    def test_only_the_fixed_page_in_the_matching_stage(self):
+        for mode in ('precheck', 'apply', 'check', 'rollback'):
+            answer, run = self.ask(mode)
+            self.assertEqual(answer, 'verified')
+            sent = json.loads(run.call_args.kwargs['input'])
+            self.assertEqual((sent['old'], sent['page'], sent['card']), ('painel-casa', 'house-home-pt', self.CARD))
+            self.assertNotIn('segredo', ' '.join(run.call_args.args[0]))
+        for wrong in (dict(mode='delete'), dict(phase='check'), dict(card='/local/other.js?v=0123456789ab'),
+                      dict(card=self.CARD + '&x'), dict(code=1)):
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                self.ask(**wrong)
+
+
 class CameraDashboards(unittest.TestCase):
     GROUP = '0::/system.slice/raspberry-admin-approval-abcdef123456-%s.service'
 

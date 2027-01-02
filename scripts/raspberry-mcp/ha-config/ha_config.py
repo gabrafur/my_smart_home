@@ -353,6 +353,82 @@ def camera_dashboard(mode, route, expected):
     return 'verified'
 
 
+# The page the house opens first. Its old address no longer exists, so there is no way back to it here.
+FRONT_PAGE = {'old': 'painel-casa', 'page': 'house-home-pt',
+              'pages': ['house-home-pt', 'house-home', 'house-cameras-pt', 'house-cameras']}
+CARD_URL = r'/local/house-usage-cards\.js\?v=[0-9a-f]{12}'
+FRONT_CLIENT = r"""
+const {mode, old, page, pages, card, auth} = JSON.parse(require('node:fs').readFileSync(0));
+const need = ok => { if (!ok) process.exit(1); };
+const ws = new WebSocket('ws://127.0.0.1:8123/api/websocket');
+const waiting = new Map();
+let last = 0;
+const ask = (type, data = {}) => new Promise(done => {
+  const id = ++last;
+  waiting.set(id, done);
+  ws.send(JSON.stringify({id, type, ...data}));
+}).then(msg => { need(msg.success); return msg.result; });
+const seen = []; // every value of 'core', in the order Home Assistant saved them
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const run = async () => {
+  need((await ask('auth/current_user')).is_admin === true);
+  // The screens must already ask for the expected card; only then may the first page change.
+  const cards = (await ask('lovelace/resources')).map(row => row.url).filter(url => url.startsWith('/local/house-usage-cards.js'));
+  need(cards.length === 1 && cards[0] === card);
+  if (mode === 'rollback') return; // a missing dashboard may be the very reason for going back
+  const panels = await ask('get_panels');
+  need(pages.every(name => Object.hasOwn(panels, name)));
+  await ask('frontend/subscribe_system_data', {key: 'core'});
+  need(seen.length === 1);
+  const current = () => seen[seen.length - 1];
+  // Only the removed address is replaced. Home Assistant has no conditional save, but it reports every save in
+  // order. If the owner saved something in those milliseconds, their last value stays. What cannot be told apart
+  // fails, and nothing is written again over it.
+  for (let tries = 0; mode === 'apply' && current()?.default_panel === old; tries++) {
+    need(tries < 2);
+    const at = seen.length, mine = {...current(), default_panel: page};
+    await ask('frontend/set_system_data', {key: 'core', value: mine});
+    const after = seen.slice(at), others = after.filter(value => !same(value, mine));
+    if (!others.length) { need(after.length === 1); continue; }
+    if (!same(current(), mine)) continue; // the owner saved last
+    const theirs = others[others.length - 1], back = seen.length;
+    need(others.length === 1);
+    await ask('frontend/set_system_data', {key: 'core', value: theirs});
+    need(seen.length === back + 1 && same(current(), theirs));
+  }
+  const now = (await ask('frontend/get_system_data', {key: 'core'})).value, chosen = now?.default_panel;
+  need(same(now, current()));
+  need(chosen === undefined || chosen === null || Object.hasOwn(panels, chosen) || (mode === 'precheck' && chosen === old));
+};
+ws.onerror = ws.onclose = () => process.exit(1);
+ws.onmessage = event => {
+  const msg = JSON.parse(event.data);
+  if (msg.type === 'auth_required') return ws.send(JSON.stringify({type: 'auth', access_token: auth}));
+  if (msg.type === 'auth_ok') return run().then(() => process.exit(0), () => process.exit(1));
+  if (msg.type === 'event') return seen.push(msg.event.value);
+  need(msg.type === 'result' && waiting.has(msg.id));
+  waiting.get(msg.id)(msg);
+  waiting.delete(msg.id);
+};
+"""
+
+
+def front_page(mode, card):
+    need(mode in ('precheck', 'apply', 'check', 'rollback') and re.fullmatch(CARD_URL, card), 'scope_refused')
+    group = Path('/proc/self/cgroup').read_text().strip()
+    need(re.fullmatch(r'0::/system\.slice/raspberry-admin-approval-[0-9a-f]{12}-(?:exception-)?' + mode + r'\.service', group),
+         'admin_plan_required')
+    data = dict(mode=mode, card=card, auth=session(8), **FRONT_PAGE)
+    try:
+        proc = subprocess.run(['/usr/bin/node', '--experimental-websocket', '-e', FRONT_CLIENT],
+                              input=json.dumps(data).encode(), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, cwd='/', env={}, timeout=16)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError('front_page_unconfirmed') from None
+    need(proc.returncode == 0, 'front_page_unconfirmed')
+    return 'verified'
+
+
 def reload_templates():
     group = Path('/proc/self/cgroup').read_text().strip()
     need(re.fullmatch(r'0::/system\.slice/raspberry-admin-approval-[0-9a-f]{12}-(apply|rollback)\.service', group),
@@ -385,7 +461,7 @@ def main(args):
     os.umask(0o077)
     need(os.geteuid() == 0, 'root_required')
     actions = {'reload-templates': (0, reload_templates),
-               'security-views': (4, security_views), 'camera-dashboard': (3, camera_dashboard), 'enroll': (0, enroll), 'reload-resources': (0, reload_resources), 'set-template': (3, set_template),
+               'security-views': (4, security_views), 'camera-dashboard': (3, camera_dashboard), 'front-page': (2, front_page), 'enroll': (0, enroll), 'reload-resources': (0, reload_resources), 'set-template': (3, set_template),
                'template': (1, lambda title: sha(template(session(), title)['state'].rstrip())),
                'state': (1, lambda name: json.dumps(call('GET', '/api/states/' + name, token=session()),
                                                     ensure_ascii=False))}

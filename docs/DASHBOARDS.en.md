@@ -25,7 +25,9 @@ Sources live in `homeassistant/dashboards/`. Both security dashboards use storag
 The Casa dashboard is the system default (system data `frontend` ›
 `core.default_panel = house-home-pt`). The administrator's account uses the English profile, with
 `house-home` as its personal default and the Portuguese dashboards hidden in its sidebar; residents use
-the Portuguese profile and do not see the English copies.
+the Portuguese profile and do not see the English copies. An account that still keeps the old
+addresses is corrected once, by its own session, when it opens any dashboard (`moveAccountPages`, in
+`house-usage-cards.js`); its other choices stay.
 
 **Addresses.** Since 2026-12-27, by the owner's decision, addresses are always English, in both
 languages. The Portuguese copy ends in `-pt` and uses the same tab paths. The test

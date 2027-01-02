@@ -20,6 +20,7 @@ Todos exigem root.
 | `reload-templates` | Recarregar **todos** os modelos Jinja personalizados, sem reiniciar o HA | Apenas em `apply` ou `rollback` de plano aprovado |
 | `security-views ETAPA ROTA ANTES DEPOIS` | Conferir, inserir ou retirar três abas fixas de Segurança | Só na etapa correspondente do plano administrativo |
 | `camera-dashboard ETAPA ROTA SHA` | Conferir, criar ou retirar os dois painéis de câmeras (`house-cameras-pt`, `house-cameras`); o conteúdo vem pela entrada padrão e não pode ter comando de aparelho, salvo o botão confirmado da garagem na tela cheia da câmera | Só na etapa correspondente do plano administrativo |
+| `front-page ETAPA CARTAO` | Conferir ou trocar a página inicial da casa do endereço extinto `painel-casa` para `house-home-pt`, e conferir os painéis registrados e o endereço do cartão `house-usage-cards.js` que as telas pedem. Outra página escolhida pelo dono não é trocada, e a volta não restaura o endereço extinto | Só na etapa correspondente do plano administrativo |
 | `enroll` | Troca a senha digitada pelo acesso guardado | Só o proprietário, no terminal |
 
 Qualquer outro método ou caminho é recusado antes de sair do programa: nenhum

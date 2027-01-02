@@ -78,6 +78,40 @@ test("the garage button of a camera exists only inside the full screen", () => {
   assert.ok(full.includes("new CameraGate("));
 });
 
+test("full screen always lies down and uses the whole height", () => {
+  const style = vm.runInContext("FULL_STYLE", context), body = cards.get("camera-still-card").toString();
+  const upright = style.slice(style.indexOf("@media (orientation:portrait)"));
+  assert.ok(upright.length < style.length, "a phone held upright has its own layout");
+  for (const rule of ["--cam-w:100vh", "--cam-h:100vw", "left:100%", "transform-origin:0 0", "transform:rotate(90deg)",
+    "--cam-left:env(safe-area-inset-top)", "--cam-right:env(safe-area-inset-bottom)", ".cam-stage.mobile", "--cam-top:env(safe-area-inset-right)", "--cam-bottom:env(safe-area-inset-left)"]) assert.ok(upright.includes(rule), rule);
+  assert.ok(!style.slice(0, style.indexOf("@media")).includes("rotate("), "a computer never turns the picture");
+  assert.ok(style.includes("--video-max-height:none"), "the player's own 97 px margin is off");
+  assert.ok(body.includes("stage.append(gate.element)"), "the gate turns together with the picture");
+  assert.ok(!body.includes("177.78vh"));
+  const mobile = vm.runInContext("isMobile", context), ios = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)", mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
+  for (const [userAgent, maxTouchPoints, turns] of [[ios, 5, true], ["Mozilla/5.0 (Linux; Android 16)", 5, true], [mac, 5, true], [mac, 0, false], ["Mozilla/5.0 (Windows NT 10.0; Win64; x64)", 10, false]])
+    assert.equal(mobile({userAgent, maxTouchPoints}), turns, userAgent);
+});
+
+test("an account keeps its own choices when the dashboards change address", () => {
+  const all = Object.fromEntries(["house-home", "house-home-pt", "house-car", "house-car-pt", "house-system", "house-cameras", "map"].map((page) => [page, {}]));
+  const moved = (core, bar, language = "en", panels = all) => JSON.parse(JSON.stringify(vm.runInContext("movedAccount", context)(core, bar, panels, language)));
+  const portuguese = ["house-home-pt", "house-car-pt", "house-cameras-pt", "painel-seguranca", "history", "seguranca-en"];
+  const english = moved({default_panel: "casa-en", showAdvanced: true}, {panelOrder: ["casa-en", "creta-en", "map", "painel-sistema"], hiddenPanels: ["painel-casa", "creta-viagens", "todo"]});
+  assert.deepEqual(english.core, {default_panel: "house-home", showAdvanced: true});
+  assert.deepEqual(english.sidebar.panelOrder, ["house-home", "house-car", "house-cameras", "map", "house-system"]);
+  assert.deepEqual(english.sidebar.hiddenPanels.toSorted(), [...portuguese, "todo"].toSorted());
+  assert.deepEqual(moved(english.core, english.sidebar), {}, "the second time changes nothing");
+  assert.deepEqual(moved({default_panel: "casa-en"}, english.sidebar), {core: {default_panel: "house-home"}}, "interrupted halfway, only the rest is done");
+  assert.deepEqual(moved({default_panel: "casa-en"}, null).sidebar, {panelOrder: [], hiddenPanels: portuguese}, "a default sidebar also keeps one language");
+  const resident = moved({default_panel: "painel-casa"}, {panelOrder: ["painel-casa"], hiddenPanels: ["painel-casa", "map"]}, "pt-BR");
+  assert.deepEqual(resident.sidebar, {panelOrder: ["house-home-pt"], hiddenPanels: ["map", "house-home", "house-car", "house-cameras", "seguranca-en"]}, "the first page is shown again");
+  const first = moved({default_panel: "house-car-pt"}, {panelOrder: [], hiddenPanels: ["painel-casa"]}).sidebar.hiddenPanels;
+  assert.ok(first.includes("house-home-pt") && !first.includes("house-car-pt"), "the first page of the account stays visible");
+  for (const [core, bar] of [[null, null], [{default_panel: "map"}, {panelOrder: ["map"], hiddenPanels: ["todo"]}]]) assert.deepEqual(moved(core, bar), {}, "an account without old addresses is left alone");
+  assert.deepEqual(moved({default_panel: "casa-en"}, null, "en", {"house-home-pt": {}}), {}, "never to a screen the account cannot open");
+});
+
 test("the automatic alarm is armed or disarmed only from a known state", () => {
   const line = (state) => {
     const html = draw("alarm-actions-card", {label: "A construir", title: "t", text: "x", entity: "sensor.alarm", stop: "button.stop", arm: "switch.arm", actions: {siren: "button.siren"}},

@@ -37,7 +37,7 @@ lovelace:
       type: module
     - url: /local/vehicle-range-card.js?v=0972d04baa34
       type: module
-    - url: /local/house-usage-cards.js?v=ec1a626614f9
+    - url: /local/house-usage-cards.js?v=d89044e1fbf6
       type: module
   dashboards:
     chat-assistants:

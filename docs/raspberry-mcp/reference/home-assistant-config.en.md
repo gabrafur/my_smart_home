@@ -20,6 +20,7 @@ All require root.
 | `reload-templates` | Reload **all** custom Jinja templates without restarting HA | Approved plan in `apply` or `rollback` only |
 | `security-views STAGE ROUTE BEFORE AFTER` | Verify, insert or remove three fixed Security views | Matching administrative plan stage only |
 | `camera-dashboard STAGE ROUTE SHA` | Verify, create or remove the two camera dashboards (`house-cameras-pt`, `house-cameras`); the content comes through standard input and may not contain a device command, except the confirmed garage button in the full-screen camera | Matching administrative plan stage only |
+| `front-page STAGE CARD` | Verify or change the house's first page from the removed address `painel-casa` to `house-home-pt`, and verify the registered dashboards and the address of the `house-usage-cards.js` card that the screens ask for. Another page chosen by the owner is not replaced, and rollback does not restore the removed address | Matching administrative plan stage only |
 | `enroll` | Exchanges the typed password for the stored access | Only the owner, in the terminal |
 
 Any other method or path is refused before leaving the program: no command
