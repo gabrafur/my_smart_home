@@ -1,13 +1,19 @@
 """Directed tests for exceptional administrative decisions, with synthetic evidence."""
 import hashlib
 import base64
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 import io
+from copy import deepcopy
+from functools import partial
 import json
+import math
 import os
+import signal
 from pathlib import Path
 import subprocess
-from types import SimpleNamespace
+import sys
+from types import ModuleType, SimpleNamespace
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +28,193 @@ DRAFT_MARKER = {'verdict': 'approved', 'reviewer': 'codex gpt-6.2-sol high (casa
 def canonical_hash(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
                                      ensure_ascii=False, allow_nan=False).encode()).hexdigest()
+
+
+class ControllerExecutor(unittest.TestCase):
+    def test_both_stages_preserve_the_sandbox_and_do_not_retry_on_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            source = base / 'fixture.sh'
+            result = subprocess.CompletedProcess([], 1, b'failed\n')
+            for phase in (a.PRECHECK, 'check'):
+                with self.subTest(phase=phase), patch.object(a, 'systemd', return_value=result) as run:
+                    self.assertEqual(a.execute(base, f'controller-{phase}', source), 1)
+                    run.assert_called_once_with(
+                        '/usr/bin/systemd-run', '--expand-environment=no', '--quiet', '--wait', '--pipe',
+                        '--collect', '--unit', a.unit(base, phase),
+                        '-p', 'CPUQuota=50%', '-p', 'MemoryMax=512M', '-p', 'MemorySwapMax=0',
+                        '-p', 'TasksMax=64', '-p', 'IOWeight=20', '-p', 'RuntimeMaxSec=240', '-p', 'TimeoutStopSec=10',
+                        '-p', f'LoadCredential=stage.sh:{source}', '-p', 'DynamicUser=yes',
+                        '-p', 'NoNewPrivileges=yes', '-p', 'CapabilityBoundingSet=', '-p', 'ProtectSystem=strict',
+                        '-p', 'ProtectHome=yes', '-p', 'PrivateTmp=yes', '-p', 'PrivateDevices=yes',
+                        '-p', 'PrivateNetwork=yes', '-p', 'RestrictNamespaces=yes', '-p', 'ProtectProc=invisible',
+                        '-p', 'ProtectKernelTunables=yes', '-p', 'ProtectControlGroups=yes',
+                        '-p', 'SystemCallArchitectures=native',
+                        '-p', 'SystemCallFilter=~@network-io io_uring_setup socket:EPERM getpeername:EPERM',
+                        '-p', 'RuntimeMaxSec=60',
+                        '/bin/bash', '-o', 'pipefail', '-c',
+                        '/bin/bash "$CREDENTIALS_DIRECTORY/stage.sh" 2>&1 | /usr/bin/tail -c 16384')
+
+    def test_probe_uses_the_same_unit_properties_and_inner_bash_without_a_plan_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            result = subprocess.CompletedProcess([], 0, b'controller-executor-bash-ok\n')
+            with patch.object(a, 'systemd', return_value=result) as run:
+                a.check_controller_executor(base)
+                run.assert_called_once()
+                probe = run.call_args
+                self.assertEqual(list(base.iterdir()), [])
+                a.execute(base, 'controller-precheck', base / 'unread.sh')
+                stage = run.call_args
+            self.assertEqual(probe.kwargs, {'timeout': 15})
+            expected = list(stage.args)
+            expected[expected.index(a.unit(base, a.PRECHECK))] = a.unit(base, 'executor-probe')
+            expected[expected.index(f'LoadCredential=stage.sh:{base / "unread.sh"}')] = (
+                'SetCredential=stage.sh:(( EUID != 0 )) && echo controller-executor-bash-ok')
+            self.assertEqual(probe.args, tuple(expected))
+
+    @unittest.skipUnless(os.environ.get('ADMIN_APPROVAL_SANDBOX_LAB') == '1', 'requires an offline systemd lab')
+    def test_real_unit_denies_socket_and_bash_runs_read_only_check(self):
+        self.assertEqual(os.geteuid(), 0, 'requires the system manager in the disposable lab')
+        stage = b'''set -eu
+/usr/bin/python3 -I -S - <<'PYTHON'
+import ctypes
+import errno
+import os
+import signal
+import socket
+
+with open('/proc/self/status') as stream:
+    status = dict(line.strip().split(':', 1) for line in stream if ':' in line)
+assert os.getuid() != 0 and os.geteuid() != 0
+assert int(status['CapEff'], 16) == int(status['CapBnd'], 16) == 0
+assert int(status['NoNewPrivs']) == 1 and int(status['Seccomp']) == 2
+for family in (socket.AF_UNIX, socket.AF_INET, socket.AF_INET6):
+    try:
+        with socket.socket(family, socket.SOCK_STREAM):
+            raise RuntimeError(f'{family.name}: socket opened')
+    except OSError as error:
+        if error.errno != errno.EPERM:
+            raise
+print('socket denied with EPERM for AF_UNIX, AF_INET and AF_INET6')
+
+libc = ctypes.CDLL(None, use_errno=True)
+assert libc.getpeername(0, None, None) == -1 and ctypes.get_errno() == errno.EPERM
+pid = os.fork()
+if pid == 0:
+    PR_SET_DUMPABLE = 4
+    if libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+        os._exit(2)
+    # An unfiltered connect would reach fd validation and return EBADF.
+    ctypes.set_errno(0)
+    denied = libc.connect(-1, None, 0) == -1 and ctypes.get_errno() == errno.EPERM
+    os._exit(0 if denied else 1)
+_, result = os.waitpid(pid, 0)
+assert (os.WIFEXITED(result) and os.WEXITSTATUS(result) == 0
+        or os.WIFSIGNALED(result) and os.WTERMSIG(result) == signal.SIGSYS)
+print('connect denied')
+PYTHON
+exec /usr/bin/sha256sum "$CREDENTIALS_DIRECTORY/stage.sh"
+'''
+        with tempfile.TemporaryDirectory(dir='/tmp', prefix='lab-') as directory:
+            base = Path(directory)
+            source = base / 'fixture.sh'
+            source.write_bytes(stage)
+            source.chmod(0o600)
+            a.check_controller_executor(base)
+            self.assertEqual(list(base.iterdir()), [source])
+            for phase in (a.PRECHECK, 'check'):
+                with self.subTest(phase=phase):
+                    name = f'controller-{phase}'
+                    result = a.execute(base, name, source)
+                    log, = base.glob(f'{name}-*.log')
+                    output = log.read_text()
+                    self.assertEqual(result, 0, output)
+                    denial, connect, verification = output.splitlines()
+                    self.assertEqual(denial, 'socket denied with EPERM for AF_UNIX, AF_INET and AF_INET6')
+                    self.assertEqual(connect, 'connect denied')
+                    self.assertEqual(verification.split('  ', 1)[0], a.sha(stage))
+                    self.assertTrue(verification.endswith('/stage.sh'), output)
+
+    @unittest.skipUnless(os.environ.get('ADMIN_APPROVAL_SANDBOX_LAB') == '1', 'requires an offline systemd lab')
+    def test_real_successor_cycle_with_synthetic_owner_and_reviews(self):
+        self.assertEqual(os.geteuid(), 0)
+        self.assertEqual(Path('/proc/1/comm').read_text().strip(), 'systemd')
+        self.assertFalse(set(os.listdir('/sys/class/net')) - {'lo'}, 'requires a disconnected VM')
+        manager = a.systemd
+        lab = ExceptionApproval()
+        self.addCleanup(lab.doCleanups)
+        # The dynamic user has a private /tmp. Only the synthetic target
+        # needs to be readable from both namespaces.
+        with patch.object(tempfile, 'tempdir', '/var/lib'):
+            lab.setUp()
+        signal.alarm(180)
+        program, installed, reviewed, final = lab.successor_drafts()
+        for folder in (lab.fixture.root, lab.fixture.house, program.parent):
+            folder.chmod(0o711)
+        with (patch.object(a, 'PROGRAM', program), patch.object(a, 'systemd', wraps=manager) as systemd,
+              patch.object(a, 'execute', EXECUTE), patch.object(a, 'PRECHECK_RETRY', 0)):
+            # A temporary read-only dependency is missing on the first run.
+            dependency = program.parent / 'lab-ready'
+            stage = final['scripts']['precheck']
+            script = lab.src / stage['source']
+            script.write_bytes(script.read_bytes() + f'test -f "{dependency}"\n'.encode())
+            stage['sha256'] = a.sha(script.read_bytes())
+            ident = lab.prepare(lab.correction(reviewed, final))
+            base = a.STATE / ident
+            enqueue = {'op': 'enqueue', 'task': 'c' * 32, 'key': 'd' * 64}
+            with patch.object(a, 'queue_input', return_value=enqueue):
+                ticket = json.loads(a.administrative_queue(ident))
+            self.assertFalse(lab.fixture.sent)
+            credentials = {'id': ticket['id'], 'key': enqueue['key']}
+            service = a.unit(base, 'executor-probe')
+
+            def disconnected_probe(*args, **options):
+                self.assertIn(service, args)
+                # Submit the fixed unit to the real manager, then lose the client result.
+                launch = tuple(arg for arg in args if arg not in ('--wait', '--pipe'))
+                manager(*launch, **options).check_returncode()
+                raise subprocess.TimeoutExpired(args, options['timeout'])
+
+            with patch.object(a, 'queue_input', return_value=credentials):
+                with patch.object(a, 'systemd', side_effect=disconnected_probe):
+                    with self.assertRaisesRegex(a.AdministrativeQueueRefused,
+                                                'controller_executor_probe_failed') as timeout:
+                        a.queued_run(ident, explicit=True)
+                self.assertEqual(timeout.exception.receipt['id'], ticket['id'])
+                self.assertFalse(a.requests(base) or (base / 'attempt.json').exists())
+                for args in (('list-units', '--all', '--plain'), ('list-jobs',)):
+                    deadline = a.time.monotonic() + 5
+                    while True:
+                        listed = manager('/usr/bin/systemctl', *args, '--no-pager', '--no-legend', service,
+                                         timeout=4)
+                        listed.check_returncode()
+                        if not listed.stdout.strip():
+                            break
+                        self.assertLess(a.time.monotonic(), deadline, listed.stdout)
+                        a.time.sleep(0.05)
+                with self.assertRaisesRegex(a.AdministrativeQueueRefused, 'precheck_failed') as failed:
+                    a.queued_run(ident, explicit=True)
+                self.assertEqual(failed.exception.receipt['id'], ticket['id'])
+                self.assertEqual(failed.exception.receipt['receipt']['effect'], 'not_started')
+                request, = a.requests(base)
+                self.assertFalse((base / 'attempt.json').exists())
+                self.assertEqual(program.read_bytes(), installed)
+                dependency.touch()
+                resumed = json.loads(a.queued_run(ident, explicit=True))
+            self.assertEqual(resumed['id'], ticket['id'])
+            self.assertEqual(resumed['state'], 'completed')
+            self.assertEqual(sum(a.unit(base, 'executor-probe') in call.args for call in systemd.call_args_list), 1)
+            proof = json.loads(a.receipt(ident))
+            self.assertEqual(proof['result'], 'applied')
+            self.assertTrue(proof['afterimage'] and proof['owner_override'])
+            self.assertEqual(proof['attempt']['operation_id'], request['operation_id'])
+            self.assertEqual(len(list(base.glob('precheck-*-end.json'))), 2)
+            self.assertEqual(a.requests(base), [request])
+            self.assertEqual(len(lab.fixture.sent), 1)
+            self.assertEqual(a.sha(program.read_bytes()), final['files'][0]['after'][0])
+            self.assertEqual(a.rollback(ident), 'rolled_back')
+            self.assertEqual(program.read_bytes(), installed)
 
 
 class ExceptionApproval(unittest.TestCase):
@@ -273,6 +466,1026 @@ class ExceptionApproval(unittest.TestCase):
         final = {**reviewed, 'files': [{**item, 'after': [a.sha(corrected_body), 0o644, 0, 0]}]}
         return program, installed, reviewed, final
 
+    def pc_package_and_controller_successor(self):
+        program, _, reviewed, final = self.successor_drafts()
+        self.enterContext(patch.object(a, 'PROGRAM', program))
+        successor = self.prepare(self.correction(reviewed, final))
+        marker = self.fixture.house / f'pc-install-{1:064x}.json'
+        (self.src / 'pc.json').write_bytes(b'{}')
+        draft = {**a.exception_draft(self.build(check=False)), 'domain': 'access', 'files': [
+            {'path': str(marker), 'before': None, 'after': [a.sha(b'{}'), 0o644, *fixtures.ME], 'source': 'pc.json'}]}
+        final = {**draft, 'reason': 'Corrected package fixture'}
+        package = self.prepare(self.correction(draft, final, delivery='b', evidence=40))
+        return package, successor, marker
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_controller_successor_can_apply_within_the_spent_pc_request_window(self):
+        package, successor, marker = self.pc_package_and_controller_successor()
+        request = a.ask(package)
+        with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+            a.ask(successor)
+        self.assertEqual(a.apply(package, request), 'applied')
+        self.assertEqual(marker.read_bytes(), b'{}')
+        self.assertEqual(a.status(package), 'applied')
+        # A controller check now records its run, output and completion.
+        # Use the production executor with only the service manager simulated.
+        with (patch.object(a, 'execute', side_effect=EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            successor_request = a.ask(successor)
+            self.assertLess(successor_request['issued_at'], request['expires_at'])
+            self.assertEqual(a.apply(successor, successor_request), 'applied')
+        self.assertEqual(self.fixture.ran[-2:], ['controller-precheck', 'controller-check'])
+        self.assertEqual(json.loads(a.receipt(successor))['afterimage'], True)
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_controller_transition_keeps_requests_open_without_matching_applied_proof(self):
+        package, successor, marker = self.pc_package_and_controller_successor()
+        folder, manifest = a.load(package)
+        base, plan = a.load(successor)
+        self.fixture.answer = None
+        request = a.ask(package)
+
+        def check(*, reverting=False):
+            now = a.time.time()
+            with a.exclusive(now + 10), a.house_lock(now + 10):
+                a.check_controller_transition(base, plan, reverting=reverting)
+
+        def blocked(*, reverting=False):
+            with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+                check(reverting=reverting)
+
+        blocked()  # Pending.
+        self.fixture.answer = 'approved'
+        self.fixture.push(request)
+        blocked()  # Approved but unspent.
+        self.assertEqual(a.apply(package, request), 'applied')
+        operation = request['operation_id'] + '.json'
+        attempt_path = folder / 'attempt.json'
+        result_path = folder / 'result.json'
+        decision_path = a.c.OWNER_STATE / operation
+        envelope_path = a.REQUESTS / operation
+        attempt, result, decision = map(a.read_json, (attempt_path, result_path, decision_path))
+        for label, path, record in (
+                ('no attempt', attempt_path, None),
+                ('no result', result_path, None),
+                ('uncertain rollback', folder / 'rollback-started', b''),
+                ('failed result', result_path, {**result, 'result': 'needs_person', 'reason': 'fixture failure'}),
+                ('future result', result_path, {**result, 'at': request['expires_at']}),
+                ('no owner approval', decision_path, None),
+                ('failed decision', decision_path, {**decision, 'decision': 'failed'}),
+                ('foreign approval', decision_path, {**decision, 'request_sha256': '1' * 64}),
+                ('unenrolled owner', decision_path, {**decision, 'identity_sha256': '1' * 64}),
+                ('approval after attempt', decision_path, {**decision, 'answered_at': attempt['at'] + 1}),
+                ('no registered request', envelope_path, None),
+                ('wrong responder', envelope_path, {'uid': a.responder() + 1, 'request': request}),
+                ('wrong exception acceptance', attempt_path, {**attempt, 'owner_exception': {}}),
+                ('sealed evidence missing', folder / 'source' / manifest['review']['rounds'][0]['source'], None),
+                ('afterimage missing', marker, None)):
+            with self.subTest(label=label):
+                original = path.read_bytes() if path.exists() else None
+                mode = None if original is None else path.stat().st_mode & 0o777
+                try:
+                    if record is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(record if isinstance(record, bytes) else a.raw(record))
+                    blocked()
+                finally:
+                    if original is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(original)
+                        path.chmod(mode)
+
+        for path, record in ((attempt_path, attempt), (result_path, result)):
+            path.write_bytes(a.raw({**record, 'program_sha256': '1' * 64}))
+        self.assertEqual(a.outcome(folder), 'applied')
+        blocked()  # The recorded controller no longer matches the approved binding.
+        for path, record in ((attempt_path, attempt), (result_path, result)):
+            path.write_bytes(a.raw(record))
+
+        another = {**request, 'operation_id': '1' * 32}
+        other_path = folder / 'requests' / (another['operation_id'] + '.json')
+        a.write_new(other_path, a.raw(another))
+        blocked()
+        self.fixture.push(another)
+        blocked()
+        (a.c.OWNER_STATE / other_path.name).unlink()
+        self.fixture.answer = 'declined'
+        self.fixture.push(another)
+        blocked()  # A decision without its registered request cannot close the reservation.
+        a.register_owner_request(another)
+        second_decision = a.c.OWNER_STATE / other_path.name
+        genuine = second_decision.read_bytes()
+        second_decision.write_bytes(a.raw({**a.read_json(second_decision), 'identity_sha256': '1' * 64}))
+        blocked()
+        second_decision.write_bytes(genuine)
+        check()
+
+        installed = a.PROGRAM.read_bytes()
+        item, = plan['files']
+        replacement = a.sealed(base, item['source'], item['after'][0])
+        a.PROGRAM.write_bytes(replacement)
+        backup = base / 'backup/0'
+        a.write_new(backup, installed)
+        with patch.object(a, 'LOADED_PROGRAM_SHA256', a.sha(replacement)):
+            check(reverting=True)
+        self.assertLess(a.time.time(), request['expires_at'])
+
+        incompatible = b'# Incompatible backup fixture.\n'
+        item['before'][0] = a.sha(incompatible)
+        backup.write_bytes(incompatible)
+        blocked(reverting=True)
+        with patch.object(a.time, 'time', return_value=request['expires_at']):
+            blocked(reverting=True)
+
+    def synthetic_controller_images(self, program):
+        live = a.live
+
+        def image(path):
+            entry = live(path)
+            return [*entry[:2], 0, 0] if entry is not None and Path(path) == program else entry
+
+        return patch.multiple(a, PROGRAM=program, live=image)
+
+    def controller_systemd(self, *args, **options):
+        if args[0] == '/usr/bin/systemd-run':
+            service = args[args.index('--unit') + 1]
+            if service.endswith('-executor-probe.service'):
+                return subprocess.CompletedProcess(args, 0, b'controller-executor-bash-ok\n')
+            phase = service.rsplit('-', 1)[-1].removesuffix('.service')
+            self.fixture.ran.append('controller-' + phase)
+            return subprocess.CompletedProcess(args, self.fixture.codes.get('controller-' + phase, 0), b'fixture\n')
+        if args[1] in ('list-units', 'list-jobs'):
+            return subprocess.CompletedProcess(args, 0, b'')
+        return self.fixture.systemd(*args)
+
+    def test_executor_probe_requires_the_turn_and_refuses_without_a_request_or_attempt(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        with self.synthetic_controller_images(program):
+            ident = self.prepare(self.correction(reviewed, final))
+            base, plan = a.load(ident)
+            service = a.unit(base, 'executor-probe')
+            with a.deployment_queue() as queue:
+                blocker = queue.legacy('followup', '1' * 64, a.plan_resources(base, plan))
+            with patch.object(a, 'systemd') as systemd:
+                self.assertEqual(json.loads(a.queued_run(ident))['position'], 2)
+                systemd.assert_not_called()
+            with a.deployment_queue() as queue:
+                queue.update(blocker, 'cancelled', 'fixture_turn_released')
+                queue.refresh()
+
+            for result in (subprocess.TimeoutExpired(service, 15), OSError('systemd unavailable'),
+                           subprocess.CompletedProcess([], 1, b'controller-executor-bash-ok\n'),
+                           subprocess.CompletedProcess([], 0, b'other output\n')):
+                with self.subTest(result=result):
+                    def manager(*args, **options):
+                        self.assertIn(service, args)
+                        self.assertEqual(options, {'timeout': 15})
+                        with a.deployment_queue() as queue:
+                            job, = queue.active()
+                            self.assertEqual((job['plan_id'], job['state'], queue.public(job)['position']),
+                                             (ident, 'admin', 1))
+                        self.assertFalse(a.requests(base) or list(a.REQUESTS.iterdir()) or self.fixture.sent)
+                        if isinstance(result, Exception):
+                            raise result
+                        return result
+
+                    with patch.object(a, 'systemd', side_effect=manager) as systemd:
+                        with self.assertRaisesRegex(a.AdministrativeQueueRefused, 'controller_executor_probe_failed') as error:
+                            a.queued_run(ident)
+                        systemd.assert_called_once()
+                    self.assertEqual(error.exception.receipt['state'], 'cancelled')
+                    self.assertEqual(error.exception.receipt['receipt']['effect'], 'not_started')
+                    self.assertFalse(a.requests(base) or list(a.REQUESTS.iterdir()) or self.fixture.sent)
+                    self.assertFalse((base / 'attempt.json').exists() or list((base / 'backup').iterdir()))
+                    self.assertFalse(a.precheck_artifacts_present(base) or list(base.glob('*.log')) or self.fixture.ran)
+                    self.assertEqual(program.read_bytes(), installed)
+
+            self.fixture.answer = None
+            with patch.object(a, 'systemd', wraps=self.controller_systemd) as systemd:
+                request = a.ask(ident)
+                self.assertEqual(a.ask(ident), request)
+                systemd.assert_called_once()
+            self.assertEqual(self.fixture.sent, [request])
+            self.assertFalse(self.fixture.ran)
+
+    def test_closed_controller_precheck_keeps_history_and_requires_a_new_decision(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', side_effect=EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd), patch.object(a, 'PRECHECK_RETRY', 0)):
+            original = self.correction(reviewed, final)
+            ident = self.prepare(original)
+            base = a.STATE / ident
+            self.fixture.codes['controller-precheck'] = 1
+            with self.assertRaisesRegex(a.AdministrativeQueueRefused, 'precheck_failed') as first:
+                a.queued_run(ident)
+            request, = a.requests(base)
+            vote = a.c.OWNER_STATE / (request['operation_id'] + '.json')
+            original_vote = vote.read_bytes()
+            with self.assertRaisesRegex(a.AdministrativeQueueRefused, 'precheck_failed') as second:
+                a.queued_run(ident)
+            queue_id = first.exception.receipt['id']
+            self.assertEqual(second.exception.receipt['id'], queue_id)
+            self.assertEqual(a.requests(base), [request])
+            self.assertEqual(len(list(base.glob('precheck-*-end.json'))), 2)
+            self.assertEqual(len(self.fixture.sent), 1)
+            self.assertFalse((base / 'attempt.json').exists())
+            self.assertEqual((base / 'backup/0').read_bytes(), installed)
+
+            next_body = installed + b'\n# Second correction fixture.\n'
+            (self.src / 'admin_approval.py').write_bytes(next_body)
+            correction = self.bind_correction(deepcopy(original), {**final, 'files': [
+                {**final['files'][0], 'after': [a.sha(next_body), 0o644, 0, 0]}]})
+            with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                self.prepare(correction)
+
+            with patch.object(a.time, 'time', return_value=request['expires_at'] + 1):
+                with a.exclusive(a.time.time() + 10), a.deployment_queue() as queue:
+                    queue.refresh()
+                    terminal = queue.lookup('id', queue_id)
+                self.assertEqual(terminal['state'], 'expired')
+                self.assertEqual(terminal['events'][-1]['reason'], a.CONTROLLER_PRECHECK_CLOSED)
+                self.assertEqual(len(terminal['precheck_runs']), 2)
+
+                # Missing or modified proof cannot be repaired by the absence of attempt.json.
+                log = next(base.glob('controller-precheck-*.log'))
+                output = log.read_bytes()
+                log.write_bytes(b'changed\n')
+                with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                    self.prepare(correction)
+                log.write_bytes(output)
+                unexpected = base / 'check-abcdef12.log'
+                unexpected.write_bytes(b'unexpected\n')
+                with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                    self.prepare(correction)
+                unexpected.unlink()
+                # Even an entire removed run with its log changes the committed queue digest.
+                proof = next(base.glob('precheck-*-end.json'))
+                start = proof.with_name(proof.name.replace('-end.json', '-start.json'))
+                paths = [proof, start, *(base / name for name in a.read_json(proof)['logs'])]
+                snapshots = {path: path.read_bytes() for path in paths}
+                for path in paths:
+                    path.unlink()
+                self.assertEqual(a.administrative_status(ident), 'reconcile')
+                with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                    a.queued_followup('rollback', ident)
+                with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                    self.prepare(correction)
+                for path, contents in snapshots.items():
+                    a.write_new(path, contents)
+                paths = [*base.glob('precheck-*'), *base.glob('controller-precheck-*.log')]
+                snapshots = {path: path.read_bytes() for path in paths}
+                for path in paths:
+                    path.unlink()
+                with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                    self.prepare(correction)
+                for path, contents in snapshots.items():
+                    a.write_new(path, contents)
+                vote.unlink()
+                with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                    self.prepare(correction)
+                a.write_new(vote, original_vote)
+                changed_base = self.bind_correction(deepcopy(correction), {
+                    **a.exception_draft(correction), 'baseline': 'Different baseline'})
+                with self.assertRaisesRegex(ValueError, 'precheck_baseline_changed'):
+                    self.prepare(changed_base)
+                relabelled = self.bind_correction(deepcopy(original), {**final, 'reason': 'Same executable version'})
+                with self.assertRaisesRegex(ValueError, 'exception_delivery_sealed'):
+                    self.prepare(relabelled)
+                program.write_bytes(installed + b'\n# Changed installed baseline.\n')
+                with self.assertRaisesRegex(ValueError, 'precheck_baseline_changed'):
+                    self.prepare(correction)
+                program.write_bytes(installed)
+
+                def active_job(*args):
+                    if args[1] == 'list-jobs':
+                        return subprocess.CompletedProcess(args, 0, b'1 running precheck\n')
+                    return self.controller_systemd(*args)
+
+                with patch.object(a, 'systemd', side_effect=active_job):
+                    with self.assertRaisesRegex(ValueError, 'precheck_units_unconfirmed'):
+                        self.prepare(correction)
+                new_id = self.prepare(correction)
+                new_base, new_plan = a.load(new_id)
+                self.assertEqual(new_plan['review']['rounds'], original['review']['rounds'])
+                self.assertEqual(a.read_json(new_base / 'supersedes.json'), [ident])
+                closure, = a.read_json(new_base / 'expired-requests.json')
+                self.assertEqual(closure, {'decision': 'expired_after_approval', 'request_sha256': a.digest(request),
+                                           'approval_sha256': a.digest(a.read_json(vote)),
+                                           'operation_id': request['operation_id']})
+                self.assertEqual(vote.read_bytes(), original_vote)
+                self.assertEqual(a.read_json(base / 'plan.json'), original)
+                self.assertTrue((base / 'precheck-start').exists())
+                self.assertFalse((base / 'attempt.json').exists())
+                self.assertEqual(program.read_bytes(), installed)
+                with self.assertRaisesRegex(ValueError, 'exception_superseded'):
+                    a.ask(ident)
+                self.fixture.answer = None
+                fresh = a.ask(new_id)
+                self.assertNotEqual(fresh['operation_id'], request['operation_id'])
+                self.assertNotEqual(fresh['binding_sha256'], request['binding_sha256'])
+                with self.assertRaisesRegex(ValueError, 'not_approved'):
+                    a.apply(new_id, fresh)
+            self.assertEqual(self.fixture.ran, ['controller-precheck', 'controller-precheck'])
+
+    def test_legacy_precheck_without_closure_stays_blocked(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', side_effect=EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            original = self.correction(reviewed, final)
+            ident = self.prepare(original)
+            base = a.STATE / ident
+            request = a.ask(ident)
+            # Older versions kept just the marker and process output.
+            a.write_new(base / 'precheck-start', b'')
+            a.write_new(base / 'controller-precheck-00000000.log', b'older failure\n')
+            with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                a.apply(ident, request)
+            next_body = installed + b'\n# Another correction.\n'
+            (self.src / 'admin_approval.py').write_bytes(next_body)
+            correction = self.bind_correction(deepcopy(original), {**final, 'files': [
+                {**final['files'][0], 'after': [a.sha(next_body), 0o644, 0, 0]}]})
+            with patch.object(a.time, 'time', return_value=request['expires_at'] + 1):
+                with self.assertRaisesRegex(ValueError, 'precheck_closure_unproven'):
+                    self.prepare(correction)
+                with a.deployment_queue() as queue:
+                    job, = queue.active()
+                    self.assertEqual(job['state'], 'reconcile')
+                    self.assertEqual(job['events'][-1]['reason'], 'precheck_closure_unproven')
+            self.assertFalse(self.fixture.ran)
+
+    def test_interrupted_controller_precheck_keeps_the_queue_in_reconciliation(self):
+        program, installed, reviewed, final = self.successor_drafts()
+
+        def interrupted(*args, **options):
+            if args[0] == '/usr/bin/systemd-run' and a.unit(base, a.PRECHECK) in args:
+                start, = base.glob('precheck-*-start.json')
+                record = a.read_json(start)
+                job, = a.controller_precheck_jobs(base)
+                self.assertEqual(job['precheck_runs'][record['run_id']],
+                                 {'start_sha256': a.digest(record), 'end_sha256': None})
+                self.assertEqual((base / 'backup/0').read_bytes(), installed)
+                raise subprocess.TimeoutExpired(args, 330, output=b'partial output\n')
+            return self.controller_systemd(*args, **options)
+
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', side_effect=EXECUTE),
+              patch.object(a, 'systemd', side_effect=interrupted)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base = a.STATE / ident
+            with self.assertRaisesRegex(a.AdministrativeQueueRefused, 'TimeoutExpired') as error:
+                a.queued_run(ident)
+            self.assertEqual(error.exception.receipt['state'], 'reconcile')
+            self.assertEqual(error.exception.receipt['receipt']['reason'], a.PRECHECK_UNPROVEN)
+            self.assertEqual(len(list(base.glob('precheck-*-start.json'))), 1)
+            self.assertFalse(list(base.glob('precheck-*-end.json')) or (base / 'attempt.json').exists())
+            output, = base.glob('controller-precheck-*.log')
+            self.assertEqual(output.read_bytes(), b'partial output\n')
+            self.assertEqual(a.administrative_status(ident), 'reconcile')
+            # Simulate losing every local artifact while the owner vote is still live.
+            held = self.fixture.root / 'missing-precheck-artifacts'
+            held.mkdir()
+            for path in (*base.glob('precheck-*'), output, base / 'backup/0'):
+                path.rename(held / path.name)
+            self.assertFalse(a.controller_precheck_artifacts(base))
+            request, = a.requests(base)
+            with (patch.object(a.time, 'time', return_value=request['expires_at'] + 1),
+                  a.exclusive(request['expires_at'] + 10), a.deployment_queue() as queue):
+                queue.refresh()
+                job = queue.lookup('id', error.exception.receipt['id'])
+                self.assertEqual(job['state'], 'reconcile')
+                self.assertNotIn('precheck_closure_sha256', job)
+            self.assertEqual((held / output.name).read_bytes(), b'partial output\n')
+            self.assertEqual((held / '0').read_bytes(), installed)
+
+    def test_precheck_start_survives_interruption_before_any_local_artifact(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        record_run = a.record_precheck_run
+
+        def interrupted(base, plan, start):
+            record_run(base, plan, start)
+            raise OSError('interrupted before any local write')
+
+        with (self.synthetic_controller_images(program), patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            original = self.correction(reviewed, final)
+            ident = self.prepare(original)
+            base = a.STATE / ident
+            request = a.ask(ident)
+            with patch.object(a, 'record_precheck_run', side_effect=interrupted):
+                with self.assertRaisesRegex(OSError, 'interrupted before any local write'):
+                    a.apply(ident, request)
+            job, = a.controller_precheck_jobs(base)
+            self.assertEqual(job['state'], 'admin')
+            self.assertEqual(len(job['precheck_runs']), 1)
+            self.assertFalse(a.controller_precheck_artifacts(base))
+            self.assertEqual(a.administrative_status(ident), 'reconcile')
+            with patch.object(a.time, 'time', return_value=request['expires_at'] + 1):
+                result = json.loads(a.queued_run(ident))
+                self.assertEqual((result['id'], result['state']), (job['id'], 'reconcile'))
+                replacement = installed + b'\n# Another correction.\n'
+                (self.src / 'admin_approval.py').write_bytes(replacement)
+                correction = self.bind_correction(deepcopy(original), {**final, 'files': [
+                    {**final['files'][0], 'after': [a.sha(replacement), 0o644, 0, 0]}]})
+                with self.assertRaisesRegex(ValueError, a.PRECHECK_UNPROVEN):
+                    self.prepare(correction)
+            self.assertEqual(program.read_bytes(), installed)
+            self.assertFalse(self.fixture.ran)
+
+    def test_a_legacy_return_copy_alone_never_releases_an_approved_plan(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        with (self.synthetic_controller_images(program), patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base = a.STATE / ident
+            request = a.ask(ident)
+            a.write_new(base / 'backup/0', installed)
+            with patch.object(a.time, 'time', return_value=request['expires_at'] + 1):
+                self.assertEqual(a.administrative_status(ident), 'reconcile')
+                result = json.loads(a.queued_run(ident))
+                self.assertEqual(result['state'], 'reconcile')
+                self.assertEqual(result['receipt']['reason'], a.PRECHECK_UNPROVEN)
+                with self.assertRaisesRegex(ValueError, a.PRECHECK_UNPROVEN):
+                    a.queued_followup('rollback', ident)
+            self.assertEqual((base / 'backup/0').read_bytes(), installed)
+            self.assertFalse((base / 'attempt.json').exists() or self.fixture.ran)
+
+    def test_a_lost_expired_run_blocks_the_next_reservation_until_proof_returns(self):
+        program, _, reviewed, final = self.successor_drafts()
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd), patch.object(a, 'PRECHECK_RETRY', 0)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base = a.STATE / ident
+            self.fixture.codes['controller-precheck'] = 1
+            for _ in range(2):
+                with self.assertRaisesRegex(a.AdministrativeQueueRefused, 'precheck_failed'):
+                    a.queued_run(ident)
+            request, = a.requests(base)
+            with (patch.object(a.time, 'time', return_value=request['expires_at'] + 1),
+                  a.exclusive(request['expires_at'] + 10), a.deployment_queue() as queue):
+                queue.refresh()
+                expired, = a.controller_precheck_jobs(base)
+                self.assertEqual(expired['state'], 'expired')
+
+            end = next(base.glob('precheck-*-end.json'))
+            start = end.with_name(end.name.replace('-end.json', '-start.json'))
+            removed = {path: path.read_bytes() for path in (start, end, *(base / p for p in a.read_json(end)['logs']))}
+            for path in removed:
+                path.unlink()
+            with patch.object(a.time, 'time', return_value=request['expires_at'] + 2) as clock:
+                reply = json.loads(a.queued_run(ident))
+                self.assertNotEqual(reply['id'], expired['id'])
+                self.assertEqual(reply['state'], 'reconcile')
+                self.assertEqual(a.administrative_status(ident), 'reconcile')
+                with a.deployment_queue() as queue:
+                    current = queue.lookup('id', reply['id'])
+                    self.assertEqual(queue.lookup('id', expired['id'])['precheck_closure_sha256'],
+                                     expired['precheck_closure_sha256'])
+                for path, body in removed.items():
+                    a.write_new(path, body)
+                clock.return_value = current['expires'] + 1
+                with a.exclusive(clock.return_value + 10), a.deployment_queue() as queue:
+                    queue.refresh()
+                    self.assertEqual(queue.lookup('id', reply['id'])['state'], 'expired')
+            self.assertEqual(self.fixture.sent, [request])
+            self.assertEqual(self.fixture.ran, ['controller-precheck', 'controller-precheck'])
+
+    def test_expired_approval_without_ready_stays_in_reconciliation(self):
+        program, _, reviewed, final = self.successor_drafts()
+        with (self.synthetic_controller_images(program), patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base = a.STATE / ident
+            request = a.ask(ident)
+            self.assertFalse(a.controller_precheck_artifacts(base))
+            with patch.object(a.time, 'time', return_value=request['expires_at'] + 1):
+                self.assertEqual(a.administrative_status(ident), 'reconcile')
+                result = json.loads(a.queued_run(ident))
+                self.assertEqual(result['state'], 'reconcile')
+                self.assertEqual(result['receipt']['reason'], a.PRECHECK_UNPROVEN)
+            self.assertFalse(self.fixture.ran)
+
+    def check_deadline_after_precheck_start(self, *, interrupted):
+        program, installed, reviewed, final = self.successor_drafts()
+        record_operation = a.record_operation
+
+        def after_start(base, name, record):
+            record_operation(base, name, record)
+            if name.startswith('precheck-') and name.endswith('-start'):
+                clock.return_value = request['expires_at'] - 5
+                if interrupted:
+                    raise KeyboardInterrupt
+
+        with (self.synthetic_controller_images(program),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base, plan = a.load(ident)
+            request = a.ask(ident)
+            with (patch.object(a.time, 'time', return_value=a.time.time()) as clock,
+                  patch.object(a, 'record_operation', side_effect=after_start),
+                  patch.object(a, 'ready') as ready):
+                if interrupted:
+                    with self.assertRaises(KeyboardInterrupt):
+                        a.apply(ident, request)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'request_expired'):
+                        a.apply(ident, request)
+                ready.assert_not_called()
+                job, = a.controller_precheck_jobs(base)
+                with a.exclusive(clock.return_value + 10), a.deployment_queue() as queue:
+                    following = queue.enqueue('admin', '9' * 32, '8' * 64, '7' * 64, job['resources'])
+                    self.assertEqual((following['state'], following['position']), ('waiting', 2))
+                    clock.return_value = max(job['expires'], request['expires_at']) + 1
+                    queue.refresh()
+                    closed = queue.lookup('id', job['id'])
+                    following = queue.public(queue.lookup('id', following['id']))
+                if interrupted:
+                    self.assertEqual(closed['state'], 'reconcile')
+                    self.assertNotIn('precheck_closure_sha256', closed)
+                    self.assertFalse(list(base.glob('precheck-*-end.json')))
+                    self.assertEqual((following['state'], following['position']), ('waiting', 2))
+                    self.assertEqual(a.administrative_status(ident), 'reconcile')
+                else:
+                    self.assertEqual(closed['state'], 'expired')
+                    self.assertEqual((closed['events'][-1]['reason'], closed['events'][-1]['effect']),
+                                     (a.CONTROLLER_PRECHECK_CLOSED, 'not_started'))
+                    history = a.verified_controller_prechecks(base, plan, clock.return_value, [closed])
+                    (_, end, _), = history
+                    self.assertEqual((end['result'], end['at'], end['logs']),
+                                     ('not_started', request['expires_at'] - 5, {}))
+                    self.assertEqual(closed['precheck_closure_sha256'], a.precheck_closure_digest(closed, history))
+                    self.assertEqual((following['state'], following['position']), ('offered', 1))
+                self.assertFalse((base / 'attempt.json').exists() or list(base.glob('*.log')) or self.fixture.ran)
+                self.assertEqual((base / 'backup/0').read_bytes(), installed)
+                self.assertEqual(program.read_bytes(), installed)
+
+    def test_expiry_after_precheck_start_closes_without_launching_ready(self):
+        self.check_deadline_after_precheck_start(interrupted=False)
+
+    def test_interruption_at_precheck_deadline_leaves_the_turn_in_reconciliation(self):
+        self.check_deadline_after_precheck_start(interrupted=True)
+
+    def check_renewed_controller_decline(self, *, linked):
+        program, installed, reviewed, final = self.successor_drafts()
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd),
+              patch.object(a, 'PRECHECK_RETRY', 0)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base = a.STATE / ident
+            first = a.ask(ident)
+            self.fixture.codes['controller-precheck'] = 1
+            with self.assertRaisesRegex(ValueError, 'precheck_failed'):
+                a.apply(ident, first)
+            old, = a.controller_precheck_jobs(base)
+            with patch.object(a.time, 'time', return_value=max(first['expires_at'], old['expires']) + 1):
+                with a.deployment_queue() as queue:
+                    queue.refresh()
+                    history = queue.lookup('id', old['id'])
+                self.assertEqual(history['state'], 'expired')
+                artifacts = {path: path.read_bytes() for path in
+                             (*base.glob('precheck-*'), *base.glob('controller-precheck-*.log'))}
+
+                self.fixture.answer = 'declined'
+                # The mobile transport captures the real clock at import. Use the
+                # same future time as the renewed reservation for this decision.
+                with patch.object(fixtures.mobile, 'decide', partial(fixtures.mobile.decide, clock=a.time.time)):
+                    second = a.ask(ident)
+                self.assertNotEqual(first['operation_id'], second['operation_id'])
+                if not linked:
+                    vote = a.c.OWNER_STATE / (second['operation_id'] + '.json')
+                    vote.write_bytes(a.raw({**a.read_json(vote), 'request_sha256': '0' * 64}))
+                with a.deployment_queue() as queue:
+                    current, = queue.active()
+                    self.assertNotEqual(current['id'], old['id'])
+                    self.assertLess(a.time.time(), min(second['expires_at'], current['expires']))
+                    following = queue.enqueue('admin', '9' * 32, '8' * 64, '7' * 64, current['resources'])
+                    current = queue.lookup('id', current['id'])
+                    archived = queue.lookup('id', old['id'])
+                    self.assertEqual({**archived, 'authority': history['authority']}, history)
+                if linked:
+                    self.assertEqual((current['state'], current['events'][-1]['reason']),
+                                     ('cancelled', 'administrative_declined_without_effect'))
+                    self.assertEqual((following['state'], following['position']), ('offered', 1))
+                    self.assertEqual(a.administrative_status(ident), 'declined')
+                else:
+                    self.assertEqual((current['state'], current['events'][-1]['reason']),
+                                     ('reconcile', a.PRECHECK_UNPROVEN))
+                    self.assertEqual((following['state'], following['position']), ('waiting', 2))
+                    self.assertEqual(a.administrative_status(ident), 'reconcile')
+                self.assertEqual({path: path.read_bytes() for path in artifacts}, artifacts)
+                self.assertFalse((base / 'attempt.json').exists())
+                self.assertEqual(program.read_bytes(), installed)
+
+    def test_authenticated_decline_releases_the_renewed_controller_reservation(self):
+        self.check_renewed_controller_decline(linked=True)
+
+    def test_unbound_decline_keeps_the_renewed_controller_reservation_in_reconciliation(self):
+        self.check_renewed_controller_decline(linked=False)
+
+    def test_ready_is_revalidated_on_resume_and_preserves_each_run(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        executions = iter([(1, b'not yet\n'), (0, b'ready\n')])
+        dependency = program.parent / 'fixture-ready'
+        dependency.touch()
+        fixture = final['scripts'][a.PRECHECK]
+        path = self.src / fixture['source']
+        body = path.read_bytes() + f'test -f "{dependency}"\n'.encode()
+        path.write_bytes(body)
+        fixture['sha256'] = a.sha(body)
+        place = a.place
+
+        def place_fixture(path, body, entry, expected):
+            return place(path, body, [*entry[:2], *fixtures.ME], [*expected[:2], *fixtures.ME])
+
+        def manager(*args, **options):
+            if args[0] == '/usr/bin/systemd-run' and a.unit(base, a.PRECHECK) in args:
+                code, output = next(executions, (0, b'ready again\n') if dependency.exists()
+                                    else (1, b'dependency gone\n'))
+                return subprocess.CompletedProcess(args, code, output)
+            return self.controller_systemd(*args, **options)
+
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', EXECUTE),
+              patch.object(a, 'systemd', side_effect=manager), patch.object(a.time, 'sleep') as pause):
+            ident = self.prepare(self.correction(reviewed, final))
+            base = a.STATE / ident
+            request = a.ask(ident)
+            # Interruption after ready is fully witnessed and before the attempt.
+            with patch.object(a, 'commit_stage', side_effect=OSError('interrupted before attempt')):
+                with self.assertRaisesRegex(OSError, 'interrupted before attempt'):
+                    a.apply(ident, request)
+            pause.assert_called_once_with(a.PRECHECK_PAUSE)
+            history = a.verified_controller_prechecks(base, a.load(ident)[1], a.time.time(),
+                                                      a.controller_precheck_jobs(base))
+            (start, end, owner), = history
+            self.assertEqual(owner, request)
+            self.assertEqual(end['result'], 'passed')
+            self.assertEqual(set(end['logs'].values()), {a.sha(b'not yet\n'), a.sha(b'ready\n')})
+            self.assertEqual((base / 'backup/0').read_bytes(), installed)
+            self.assertFalse((base / 'attempt.json').exists())
+            self.assertEqual(a.administrative_status(ident), 'waiting_owner:approved')
+            dependency.unlink()
+            with patch.object(a, 'PRECHECK_RETRY', 0):
+                with self.assertRaisesRegex(a.AdministrativeQueueRefused, 'precheck_failed') as failure:
+                    a.queued_run(ident)
+            self.assertEqual(failure.exception.receipt['id'], start['queue_id'])
+            self.assertEqual(failure.exception.receipt['state'], 'admin')
+            job, = a.controller_precheck_jobs(base)
+            self.assertNotIn('controller_attempt_sha256', job)
+            self.assertFalse((base / 'attempt.json').exists())
+            self.assertEqual(program.read_bytes(), installed)
+
+            history = a.verified_controller_prechecks(base, a.load(ident)[1], a.time.time(), [job])
+            failed, = [row for row in history if row[1]['result'] == 'failed']
+            self.assertEqual(set(failed[1]['logs'].values()), {a.sha(b'dependency gone\n')})
+            self.assertIn((start, end, owner), history)
+            self.assertTrue(all(run['queue_id'] == job['id'] and vote == request for run, _, vote in history))
+            dependency.touch()
+            with patch.object(a, 'place', place_fixture):
+                self.assertEqual(a.queued_run(ident), 'applied')
+            self.assertEqual(a.read_attempt(base)['operation_id'], request['operation_id'])
+            self.assertEqual(len(list(base.glob('precheck-*-start.json'))), 3)
+            self.assertEqual(a.requests(base), [request])
+            self.assertEqual(self.fixture.sent, [request])
+            job, = a.controller_precheck_jobs(base)
+            self.assertEqual(len(job['precheck_runs']), 3)
+            for run, outcome, _ in history:
+                self.assertEqual(job['precheck_runs'][run['run_id']], {
+                    'start_sha256': a.digest(run), 'end_sha256': a.digest(outcome)})
+
+    def test_expiry_after_intent_closes_only_with_complete_evidence(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        change = a.controller_reservation_change
+
+        @contextmanager
+        def expire_after_intent(base, plan, reservation):
+            with change(base, plan, reservation) as job:
+                had_intent = 'controller_attempt_sha256' in job
+                yield job
+            if not had_intent and 'controller_attempt_sha256' in job:
+                clock.return_value = request['expires_at'] - 5
+
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base = a.STATE / ident
+            request = a.ask(ident)
+            with (patch.object(a.time, 'time', return_value=a.time.time()) as clock,
+                  patch.object(a, 'controller_reservation_change', expire_after_intent)):
+                with self.assertRaisesRegex(ValueError, 'request_expired'):
+                    a.apply(ident, request)
+                artifacts = {path: path.read_bytes() for path in (
+                    base / 'backup/0', *base.glob('precheck-*'), *base.glob('controller-precheck-*.log'),
+                    *base.glob('requests/*.json'))}
+                self.assertEqual(artifacts[base / 'backup/0'], installed)
+                self.assertFalse((base / 'attempt.json').exists() or (base / 'result.json').exists())
+                job, = a.controller_precheck_jobs(base)
+                proof = job['controller_attempt_expiry']
+                self.assertEqual(proof['attempt']['operation_id'], request['operation_id'])
+                self.assertEqual(proof['at'], request['expires_at'] - 5)
+                self.assertEqual(a.digest(proof['attempt']), job['controller_attempt_sha256'])
+                clock.return_value = request['expires_at'] + 1
+                with a.exclusive(clock.return_value + 10), a.deployment_queue() as queue:
+                    with queue.change():
+                        del job['controller_attempt_expiry']
+                        queue.store(job)
+                    queue.refresh()
+                    blocked = queue.lookup('id', job['id'])
+                    self.assertEqual(blocked['state'], 'reconcile')
+                    with queue.change():
+                        blocked['controller_attempt_expiry'] = proof
+                        queue.store(blocked)
+                    queue.refresh()
+                closed, = a.controller_precheck_jobs(base)
+                self.assertEqual((closed['id'], closed['state']), (job['id'], 'expired'))
+                self.assertEqual((closed['events'][-1]['reason'], closed['events'][-1]['effect']),
+                                 (a.CONTROLLER_PRECHECK_CLOSED, 'not_started'))
+                self.assertEqual(closed['controller_attempt_expiry'], proof)
+                self.assertEqual(closed['controller_attempt_sha256'], job['controller_attempt_sha256'])
+                self.assertEqual(closed['precheck_runs'], job['precheck_runs'])
+                self.assertEqual({path: path.read_bytes() for path in artifacts}, artifacts)
+                self.assertEqual(a.administrative_status(ident), 'prepared')
+                self.fixture.answer = None
+                renewed = a.ask(ident)
+                self.assertNotEqual(renewed['operation_id'], request['operation_id'])
+                with a.deployment_queue() as queue:
+                    current, = queue.active()
+                    self.assertEqual(current['plan_id'], ident)
+                    self.assertNotEqual(current['id'], closed['id'])
+            self.assertEqual(self.fixture.ran, ['controller-precheck'])
+            self.assertEqual(program.read_bytes(), installed)
+
+    def test_interruption_after_intent_keeps_reservation_in_reconciliation_past_expiry(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        change = a.controller_reservation_change
+
+        @contextmanager
+        def interrupted(base, plan, reservation):
+            with change(base, plan, reservation) as job:
+                yield job
+            if 'controller_attempt_sha256' in job:
+                raise OSError('interrupted after saving the intent')
+
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base = a.STATE / ident
+            request = a.ask(ident)
+            with patch.object(a, 'controller_reservation_change', interrupted):
+                with self.assertRaisesRegex(OSError, 'interrupted after saving the intent'):
+                    a.apply(ident, request)
+            job, = a.controller_precheck_jobs(base)
+            self.assertNotIn('controller_attempt_expiry', job)
+            self.assertFalse((base / 'attempt.json').exists())
+            with patch.object(a.time, 'time', return_value=request['expires_at'] + 1):
+                self.assertEqual(a.administrative_status(ident), 'reconcile')
+                reply = json.loads(a.queued_run(ident))
+                self.assertEqual((reply['id'], reply['state']), (job['id'], 'reconcile'))
+                self.assertEqual(reply['receipt']['reason'], 'administrative_attempt_unresolved')
+                with self.assertRaisesRegex(ValueError, a.PRECHECK_UNPROVEN):
+                    a.queued_followup('rollback', ident)
+            self.assertEqual(program.read_bytes(), installed)
+            self.assertEqual(self.fixture.ran, ['controller-precheck'])
+
+    def test_only_the_authenticated_applied_request_stops_blocking_a_compatible_successor(self):
+        ident = self.prepare()
+        self.assertEqual(a.queued_run(ident), 'applied')
+        self.assertEqual(a.administrative_receipt(ident), a.receipt(ident))
+        base = a.STATE / ident
+        request, = a.requests(base)
+        operation = request['operation_id'] + '.json'
+        program, _, reviewed, final = self.successor_drafts()
+        with self.synthetic_controller_images(program):
+            successor = self.prepare(self.correction(reviewed, final, delivery='e', evidence=30))
+            next_base, next_plan = a.load(successor)
+            now = a.time.time()
+            self.assertLess(now, request['expires_at'])
+            with a.exclusive(now + 10), a.house_lock(now + 10):
+                # A completed reservation from before the attempt journal is still readable.
+                a.check_controller_transition(next_base, next_plan)
+                attempt_file = base / 'attempt.json'
+                attempt_body = attempt_file.read_bytes()
+                attempt = a.read_attempt(base)
+                result = a.read_result(base, attempt)
+                with a.deployment_queue() as queue, queue.change():
+                    job, = a.controller_precheck_jobs(base)
+                    self.assertNotIn('controller_attempt_sha256', job)
+                    job['controller_attempt_sha256'] = a.digest(attempt)
+                    queue.store(job)
+                a.check_controller_transition(next_base, next_plan)
+
+                other_at = math.nextafter(attempt['at'], request['expires_at'])
+                self.assertLess(attempt['at'], other_at)
+                self.assertLess(other_at, request['expires_at'] - 5)
+                self.assertLessEqual(other_at, result['at'])
+                attempt_file.write_bytes(a.raw({**attempt, 'at': other_at}))
+                self.assertEqual(a.outcome(base), 'applied')
+                with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+                    a.check_controller_transition(next_base, next_plan)
+                attempt_file.write_bytes(attempt_body)
+                a.check_controller_transition(next_base, next_plan)
+
+                for path, changes in (
+                    (a.REQUESTS / operation, {'uid': fixtures.ME[0] + 1}),
+                    (a.c.OWNER_STATE / operation, {'identity_sha256': '0' * 64}),
+                    (base / 'result.json', {'program_sha256': '0' * 64}),
+                ):
+                    with self.subTest(artifact=path.name):
+                        body = path.read_bytes()
+                        path.write_bytes(a.raw({**a.read_json(path), **changes}))
+                        with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+                            a.check_controller_transition(next_base, next_plan)
+                        path.write_bytes(body)
+                result_file = base / 'result.json'
+                for path in (attempt_file, result_file):
+                    path.write_bytes(a.raw({**a.read_json(path), 'program_sha256': '0' * 64}))
+                self.assertEqual(a.outcome(base), 'applied')
+                with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+                    a.check_controller_transition(next_base, next_plan)
+                for path in (attempt_file, result_file):
+                    path.write_bytes(a.raw({**a.read_json(path), 'program_sha256': a.LOADED_PROGRAM_SHA256}))
+                _, plan = a.load(ident)
+                summary, facts = a.notice(plan)
+                other_request = a.send(base, plan['domain'], a.level(plan), summary, a.binding(plan), facts)
+                self.assertNotEqual(other_request['operation_id'], request['operation_id'])
+                with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+                    a.check_controller_transition(next_base, next_plan)
+
+    def test_controller_acceptance_requires_its_reserved_attempt_and_reports_reconciliation(self):
+        program, _, reviewed, final = self.successor_drafts()
+        place = a.place
+
+        def place_fixture(path, body, entry, expected):
+            return place(path, body, [*entry[:2], *fixtures.ME], [*expected[:2], *fixtures.ME])
+
+        with (self.synthetic_controller_images(program), patch.object(a, 'execute', EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd),
+              patch.object(a, 'place', side_effect=place_fixture)):
+            ident = self.prepare(self.correction(reviewed, final))
+            self.assertEqual(a.queued_run(ident), 'applied')
+            base = a.STATE / ident
+            job, = a.controller_precheck_jobs(base)
+            self.assertEqual(job['state'], 'completed')
+            expected = json.loads(a.administrative_receipt(ident))
+            self.assertEqual(expected['result'], 'applied')
+            self.assertEqual(a.administrative_status(ident), 'applied')
+            self.assertIsNotNone(expected['owner_exception'])
+            self.assertTrue(expected['afterimage'])
+
+            after = program.read_bytes() + b'\n# Another successor fixture.\n'
+            (self.src / 'admin_approval.py').write_bytes(after)
+            before = a.live(program)
+            draft = {**reviewed, 'files': [{**reviewed['files'][0], 'before': before}]}
+            correction = {**final, 'files': [
+                {**final['files'][0], 'before': before, 'after': [a.sha(after), *before[1:]]}]}
+            with patch.multiple(a, __file__=str(program), LOADED_PROGRAM_SHA256=before[0]):
+                next_ident = self.prepare(self.correction(draft, correction, delivery='e', evidence=30))
+                next_base, next_plan = a.load(next_ident)
+                now = a.time.time()
+                with a.exclusive(now + 10), a.house_lock(now + 10), a.deployment_queue() as queue:
+                    a.check_controller_transition(next_base, next_plan)
+                    for field, value in (('plan_id', None), ('controller_attempt_sha256', '0' * 64)):
+                        with self.subTest(field=field):
+                            with queue.change():
+                                queue.store({**job, field: value})
+                            self.assertEqual(a.administrative_status(ident), 'reconcile')
+                            self.assertEqual(json.loads(a.administrative_receipt(ident)),
+                                             {**expected, 'result': 'reconcile'})
+                            with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+                                a.check_controller_transition(next_base, next_plan)
+                            with queue.change():
+                                queue.store(job)
+                    a.check_controller_transition(next_base, next_plan)
+
+    def test_public_receipt_reads_0726_controller_records_without_a_journal(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        with (self.synthetic_controller_images(program),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            ident = self.prepare(self.correction(reviewed, final))
+            base, plan = a.load(ident)
+            request = a.ask(ident)
+            program_sha = a.sha(installed)
+            attempt = {'operation_id': request['operation_id'], 'at': a.time.time(),
+                       'program_sha256': program_sha, 'owner_exception': a.exception_acceptance(plan, request)}
+            # Materialize the pre-journal layout written by 0726 for a successful swap.
+            a.write_new(base / 'precheck-start', b'')
+            a.write_new(base / 'controller-precheck-01234567.log', b'')
+            a.write_new(base / 'backup/0', installed)
+            a.record_operation(base, 'attempt', attempt)
+            item, = plan['files']
+            program.write_bytes(a.sealed(base, item['source'], item['after'][0]))
+            a.write_new(base / 'controller-check-01234567.log', b'')
+            a.record_operation(base, 'result', {'result': 'applied', 'reason': None,
+                                                'at': a.time.time(), 'program_sha256': program_sha})
+            with a.deployment_queue() as queue:
+                queue.refresh()
+                job, = a.controller_precheck_jobs(base)
+                self.assertEqual(job['state'], 'completed')
+                self.assertNotIn('controller_attempt_sha256', job)
+            self.assertEqual(a.administrative_status(ident), 'applied')
+            public = a.administrative_receipt(ident)
+            self.assertEqual(public, a.receipt(ident))
+            self.assertEqual(json.loads(public)['owner_exception'], attempt['owner_exception'])
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_three_successive_controller_swaps_with_original_votes_still_live(self):
+        program, installed, reviewed, final = self.successor_drafts()
+        swaps = []
+        with (patch.multiple(a, PROGRAM=program, __file__=str(program)),
+              patch.object(a, 'execute', EXECUTE), patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            for n, delivery in enumerate('def'):
+                prior = program.read_bytes()
+                destination = installed + f'\n# Successor {n}.\n'.encode()
+                (self.src / 'admin_approval.py').write_bytes(destination)
+                check_path = self.src / 'controller-check.sh'
+                check_path.write_bytes(f'test -r "{program}" # Successor {n}\n'.encode())
+                check = {**final['scripts']['check'], 'sha256': a.sha(check_path.read_bytes())}
+                scripts = {**final['scripts'], 'check': check}
+                before = a.live(program)
+                reviewed_file, = reviewed['files']
+                draft = {**reviewed, 'scripts': scripts, 'files': [{**reviewed_file, 'before': before}]}
+                corrected = {**final, 'scripts': scripts, 'files': [
+                    {**reviewed_file, 'before': before, 'after': [a.sha(destination), 0o644, 0, 0]}]}
+                with patch.object(a, 'LOADED_PROGRAM_SHA256', a.sha(prior)):
+                    ident = self.prepare(self.correction(draft, corrected, delivery=delivery, evidence=10 + 10 * n))
+                    if n == 2:
+                        first, original, original_request = swaps[0]
+                        first_base = a.STATE / first
+                        self.assertEqual(a.status(first), 'superseded')
+                        self.assertLess(a.time.time(), original_request['expires_at'])
+                        second_result = a.STATE / swaps[1][0] / 'result.json'
+                        saved = second_result.read_bytes()
+                        second_result.write_bytes(a.raw({**a.read_json(second_result), 'program_sha256': '0' * 64}))
+                        with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+                            a.ask(ident)
+                        second_result.write_bytes(saved)
+
+                        self.fixture.answer = None
+                        summary, scope = a.notice(original)
+                        extra = a.send(first_base, original['domain'], a.level(original), summary, a.binding(original), scope)
+                        with self.assertRaisesRegex(ValueError, 'request_already_active'):
+                            a.ask(ident)
+                        with self.assertRaisesRegex(ValueError, 'controller_exception_in_use'):
+                            a.check_controller_transition(*a.load(ident))
+                        self.fixture.answer = 'declined'
+                        self.fixture.push(extra)
+                        vote = a.c.OWNER_STATE / (extra['operation_id'] + '.json')
+                        genuine = vote.read_bytes()
+                        vote.write_bytes(a.raw({**a.read_json(vote), 'request_sha256': '0' * 64}))
+                        with self.assertRaisesRegex(ValueError, 'request_already_active'):
+                            a.ask(ident)
+                        vote.write_bytes(genuine)
+                        self.fixture.answer = 'approved'
+
+                    self.assertEqual(a.queued_run(ident), 'applied')
+                    base, plan = a.load(ident)
+                    request, = a.requests(base)
+                    swaps.append((ident, plan, request))
+                    self.assertEqual((base / 'backup/0').read_bytes(), prior)
+                    self.assertEqual(program.read_bytes(), destination)
+
+            first, second, third = [ident for ident, _, _ in swaps]
+            self.assertTrue(all(a.time.time() < request['expires_at'] for _, _, request in swaps))
+            self.assertEqual(json.loads(a.receipt(first))['successors'][str(program)], [second, third])
+            self.assertEqual(json.loads(a.receipt(second))['successors'][str(program)], [third])
+            with patch.object(a, 'LOADED_PROGRAM_SHA256', a.sha(program.read_bytes())):
+                self.assertEqual(a.queued_followup('rollback', third), 'rolled_back')
+            self.assertEqual(program.read_bytes(), (a.STATE / third / 'backup/0').read_bytes())
+            self.assertEqual(a.status(second), 'applied')
+            self.assertEqual(json.loads(a.receipt(first))['successors'][str(program)], [second])
+
+    @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
+    def test_previous_controller_reads_after_the_exact_return(self):
+        source = os.environ.get('ADMIN_APPROVAL_INSTALLED_FIXTURE')
+        if not source:
+            self.skipTest('requires the separately supplied installed controller fixture')
+        previous_source = Path(source)
+        program, _, reviewed, final = self.successor_drafts()
+        prior = previous_source.read_bytes()
+        program.write_bytes(prior)
+        for draft in (reviewed, final):
+            draft['files'][0]['before'] = a.live(program)
+        with (patch.multiple(a, PROGRAM=program, __file__=str(program), LOADED_PROGRAM_SHA256=a.sha(prior)),
+              patch.object(a, 'execute', EXECUTE), patch.object(a, 'systemd', side_effect=self.controller_systemd)):
+            ident = self.prepare(self.correction(reviewed, final))
+            self.assertEqual(a.queued_run(ident), 'applied')
+            with patch.object(a, 'LOADED_PROGRAM_SHA256', a.sha(program.read_bytes())):
+                self.assertTrue(a.supports_nodered_migration(prior))
+                self.assertEqual(a.queued_followup('rollback', ident), 'rolled_back')
+        self.assertEqual(program.read_bytes(), prior)
+
+        previous = ModuleType('previous_controller')
+        previous.__file__ = str(program)
+        with patch.object(sys, 'path', list(sys.path)):
+            exec(compile(program.read_bytes(), str(program), 'exec'), vars(previous))
+        with patch.multiple(previous, PROGRAM=program, STATE=a.STATE, REQUESTS=a.REQUESTS, ROOTS=a.ROOTS,
+                            QUEUE_PROGRAM=a.QUEUE_PROGRAM, QUEUE_ORDER=a.QUEUE_ORDER, responder=a.responder):
+            base, _ = previous.load(ident)
+            self.assertEqual(previous.status(ident), 'rolled_back')
+            proof = json.loads(previous.receipt(ident))
+            attempt = previous.read_attempt(base)
+            self.assertEqual(proof['result'], 'rolled_back')
+            self.assertEqual(proof['attempt']['operation_id'], attempt['operation_id'])
+            self.assertEqual(proof['program_sha256'], a.sha(prior))
+            self.assertEqual(previous.backup_body(base, 0, final['files'][0]['before']), prior)
+            self.assertTrue(previous.verified_rollback(base, attempt, base / 'rollback.json'))
+
     @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
     def test_controller_successor_only_runs_isolated_checks_after_approval(self):
         program, installed, reviewed, final = self.successor_drafts()
@@ -287,22 +1500,26 @@ class ExceptionApproval(unittest.TestCase):
             check.write_bytes(original_check)
             self.fixture.answer = None
             with (patch.object(a, 'execute', side_effect=EXECUTE),
-                  patch.object(a, 'systemd', wraps=self.fixture.systemd) as systemd):
+                  patch.object(a, 'systemd', wraps=self.controller_systemd) as systemd):
                 request = a.ask(ident)
                 self.assertEqual(self.fixture.ran, [])
+                probe = systemd.call_args
+                self.assertIn(a.unit(a.STATE / ident, 'executor-probe'), probe.args)
+                systemd.assert_called_once()
+                self.assertEqual(a.ask(ident), request)
                 with self.assertRaisesRegex(ValueError, 'not_approved'):
                     a.apply(ident, request)
-                systemd.assert_not_called()
+                self.assertEqual(systemd.call_args_list, [probe])
                 self.fixture.answer = 'approved'
                 self.fixture.push(request)
                 self.assertEqual(a.apply(ident, request), 'applied')
-                runs = [call.args for call in systemd.call_args_list if call.args[0] == '/usr/bin/systemd-run']
+                runs = [call.args for call in systemd.call_args_list[1:] if call.args[0] == '/usr/bin/systemd-run']
                 self.assertEqual(len(runs), 2)
                 for args, phase in zip(runs, (a.PRECHECK, 'check')):
                     self.assertIn(a.unit(a.STATE / ident, phase), args)
                     self.assertIn('DynamicUser=yes', args)
                     self.assertIn('ProtectSystem=strict', args)
-                    self.assertIn('SystemCallFilter=~@network-io io_uring_setup', args)
+                    self.assertIn('SystemCallFilter=~@network-io io_uring_setup socket:EPERM getpeername:EPERM', args)
                 self.assertEqual(a.sha(program.read_bytes()), final['files'][0]['after'][0])
                 self.assertEqual(a.rollback(ident), 'rolled_back')
                 self.assertEqual(program.read_bytes(), installed)
@@ -310,7 +1527,8 @@ class ExceptionApproval(unittest.TestCase):
     @unittest.skipUnless(os.getuid() == os.getgid() == 0, 'use a root user namespace for real file metadata')
     def test_controller_successor_failed_check_restores_exact_backup(self):
         program, installed, reviewed, final = self.successor_drafts()
-        with patch.object(a, 'PROGRAM', program):
+        with (patch.object(a, 'PROGRAM', program), patch.object(a, 'execute', side_effect=EXECUTE),
+              patch.object(a, 'systemd', side_effect=self.controller_systemd)):
             ident = self.prepare(self.correction(reviewed, final))
             self.fixture.codes['controller-check'] = 1
             self.assertEqual(a.queued_run(ident), 'rolled_back')
@@ -513,6 +1731,63 @@ class ExceptionApproval(unittest.TestCase):
             a.ask(second)
         self.assertEqual(a.ask(first), got)
         self.assertEqual(len(self.fixture.sent), 1)
+
+    def test_decline_releases_requests_and_reservation_only_with_authenticated_vote(self):
+        ident = self.prepare()
+        self.fixture.answer = 'declined'
+        request = a.ask(ident)
+        base = a.STATE / ident
+        operation = request['operation_id'] + '.json'
+        vote = a.c.OWNER_STATE / operation
+        envelope = a.REQUESTS / operation
+        saved_vote, saved_envelope = vote.read_bytes(), envelope.read_bytes()
+        competitor = self.prepare(self.build(delivery='e', evidence=40, after=b'another image\n'))
+        unrelated = self.fixture.plan()
+        with a.deployment_queue() as queue:
+            reserved, = queue.active()
+        for artifact, body, damage, displayed in (
+                (vote, saved_vote, a.raw({**a.read_json(vote), 'request_sha256': '0' * 64}),
+                 'waiting_owner:pending'),
+                (envelope, saved_envelope, None,
+                 f"waiting_owner:registration_pending_until_{int(request['expires_at'] + 0.999)}")):
+            with self.subTest(artifact=artifact.parent.name):
+                if damage is None:
+                    artifact.unlink()
+                else:
+                    artifact.write_bytes(damage)
+                try:
+                    self.assertFalse(a.declined(base))
+                    self.assertEqual(a.administrative_status(ident), displayed)
+                    with a.deployment_queue() as queue:
+                        queue.refresh()
+                        current, = queue.active()
+                        self.assertEqual((current['id'], current['state']), (reserved['id'], 'admin'))
+                    with self.assertRaisesRegex(ValueError, 'exception_request_conflict'):
+                        a.ask(competitor)
+                    with self.assertRaisesRegex(ValueError, 'request_already_active'):
+                        a.ask(unrelated)
+                    self.assertFalse(a.requests(a.STATE / competitor) or a.requests(a.STATE / unrelated))
+                    self.assertFalse((base / 'attempt.json').exists())
+                    self.assertEqual(self.fixture.sent, [request])
+                finally:
+                    if artifact.exists():
+                        artifact.write_bytes(body)
+                    else:
+                        a.write_new(artifact, body)
+
+        self.assertEqual(a.administrative_status(ident), 'declined')
+        with patch.object(a.time, 'time', return_value=request['expires_at'] + 1):
+            self.assertTrue(a.declined(base))
+        with a.deployment_queue() as queue:
+            queue.refresh()
+            closed = queue.lookup('id', reserved['id'])
+            self.assertEqual((closed['state'], closed['events'][-1]['reason']),
+                             ('cancelled', 'administrative_declined_without_effect'))
+        self.fixture.answer = None
+        with self.assertRaisesRegex(ValueError, 'plan_declined'):
+            a.ask(competitor)
+        opened = a.ask(unrelated)
+        self.assertEqual(self.fixture.sent, [request, opened])
 
     def test_divergence_and_expiry_never_launch_check(self):
         ident = self.prepare()

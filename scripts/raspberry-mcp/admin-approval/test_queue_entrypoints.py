@@ -11,6 +11,7 @@ import re
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 from types import SimpleNamespace
 import unittest
@@ -159,12 +160,14 @@ class EntryPoints(unittest.TestCase):
 
     def test_legacy_admin_refusal_leaves_receipt_without_holding_the_turn(self):
         plan = '0' * 32
-        admin = namespace('admin_approval.py', ('queued_run', 'reserve_administrative', 'AdministrativeQueueRefused', 'safe_queue_reason'),
+        admin = namespace('admin_approval.py', ('queued_run', 'reserve_administrative', 'AdministrativeQueueRefused',
+                                               'safe_queue_reason'),
             dict(queue_input=lambda: None, load=lambda _: (self.store, {'schema': 1}),
                  check_program_unchanged=lambda _: None,
                  plan_resources=lambda *a: ['nodered'], digest=lambda _: INTENT, raw=lambda v: json.dumps(v).encode(),
                  time=SimpleNamespace(time=lambda: self.fixture.now), re=__import__('re'), need=self.need, os=os,
                  requests=lambda _: [], outcome=lambda _: None, declined=lambda _: False, exclusive=lambda _: contextlib.nullcontext(),
+                 controller_successor=lambda _: False,
                  deployment_queue=self.fixture.queue,
                  run=lambda _: self.need(False, 'precheck_failed')))
         with self.assertRaisesRegex(ValueError, 'precheck_failed') as refusal:
@@ -175,6 +178,27 @@ class EntryPoints(unittest.TestCase):
             self.assertEqual(refusal.exception.receipt['id'], old['id'])
             self.assertEqual(refusal.exception.receipt['plan_id'], plan)
         self.assertEqual(self.fixture.enqueue(0)['position'], 1)
+
+    def test_controller_reservation_refresh_blocks_run_and_cancel_on_missing_proof(self):
+        plan = '0' * 32
+        resources = ['target:' + 'a' * 64]
+        with self.fixture.queue() as queue:
+            ticket = queue.enqueue('admin', plan, KEY[0], INTENT, resources)
+        credentials = {'id': ticket['id'], 'key': KEY[0]}
+        self.fixture.observed[ticket['id']] = ('reconcile', 'precheck_closure_unproven')
+        admin = namespace('admin_approval.py', ('queued_run', 'reserve_administrative'),
+            dict(queue_input=lambda: credentials, load=lambda _: (self.store, {'schema': 3}),
+                 check_program_unchanged=lambda _: None, plan_resources=lambda *a: resources,
+                 digest=lambda _: INTENT, raw=lambda v: json.dumps(v).encode(),
+                 time=SimpleNamespace(time=lambda: self.fixture.now), need=self.need, contextlib=contextlib,
+                 exclusive=lambda _: contextlib.nullcontext(), controller_successor=lambda _: True,
+                 deployment_queue=self.fixture.queue, run=lambda _: self.fail('reconciliation must block run')))
+        result = json.loads(admin['queued_run'](plan, explicit=True))
+        self.assertEqual((result['id'], result['state'], result['plan_id']), (ticket['id'], 'reconcile', plan))
+        with self.fixture.queue() as queue:
+            for command in ('cancel', 'rebase'):
+                with self.subTest(command=command), self.assertRaisesRegex(ValueError, 'queue_reconciliation_required'):
+                    queue.command({'op': command, **credentials}, 'admin', INTENT, resources)
 
     def test_selected_pointer_reconciled_is_not_reported_as_never_started(self):
         row = self.fixture.enqueue(0)
@@ -191,7 +215,7 @@ class EntryPoints(unittest.TestCase):
         state = {'value': None}
         admin = namespace('admin_approval.py', ('observe_administrative_queue',),
             dict(load=lambda _: (self.store, {'files': []}), outcome=lambda _:state['value'],
-                 exceptional=lambda _: False,
+                 exceptional=lambda _: False, controller_successor=lambda _: False,
                  declined=lambda _: state['value'] == 'declined', requests=lambda _: []))
         job = {'plan_id': '0' * 32, 'expires': self.fixture.now, 'resume_state': None}
         for source, expected in (('applied', 'completed'), ('rolled_back', 'reconciled'),
@@ -199,6 +223,72 @@ class EntryPoints(unittest.TestCase):
             with self.subTest(source=source):
                 state['value'] = source
                 self.assertEqual(admin['observe_administrative_queue'](job, self.fixture.now)[0], expected)
+
+    def test_public_receipt_preserves_a_legacy_controller_acceptance_without_queue_evidence(self):
+        plan = {'files': []}
+        attempt = {'operation_id': OPERATION, 'at': self.fixture.now}
+        legacy = json.dumps({'result': 'applied', 'attempt': attempt, 'afterimage': True})
+        # The 0726 marker and output predate per-run starts, ends and queue hashes.
+        (self.store / 'precheck-start').touch()
+        (self.store / 'controller-precheck-01234567.log').write_bytes(b'fixture\n')
+        admin = namespace('admin_approval.py',
+                          ('administrative_receipt', 'controller_needs_reconciliation', 'applied_attempt_agrees'),
+                          dict(load=lambda _: (self.store, plan), receipt=lambda _: legacy, json=json,
+                               controller_successor=lambda _: True, read_attempt=lambda _: attempt,
+                               controller_precheck_jobs=lambda _: [], contextlib=contextlib,
+                               sqlite3=sqlite3, raw=lambda value: json.dumps(value).encode(),
+                               PRECHECK_RECORD=re.compile(r'precheck-[0-9a-f]{32}-(start|end)\.json')))
+        ident = '0' * 32
+        self.assertEqual(admin['administrative_receipt'](ident), legacy)
+        (self.store / f"precheck-{'1' * 32}-start.json").touch()
+        self.assertEqual(json.loads(admin['administrative_receipt'](ident)),
+                         {**json.loads(legacy), 'result': 'reconcile'})
+
+    def test_queue_releases_the_next_turn_only_after_a_pre_attempt_expiry_is_proved(self):
+        ident = '0' * 32
+        resources = ['target:' + 'a' * 64]
+        reason = 'administrative_precheck_closed_without_effect'
+        plan = {'files': []}
+
+        def missing_attempt(_):
+            raise FileNotFoundError('attempt.json')
+
+        def observe_precheck(job, base, sealed, now):
+            self.assertEqual((base, sealed, now), (self.store, plan, self.fixture.now))
+            self.assertEqual(job['controller_attempt_sha256'], INTENT)
+            self.assertEqual(job['controller_attempt_expiry'], proof)
+            job['precheck_closure_sha256'] = SCOPE
+            return 'expired', reason
+
+        admin = namespace('admin_approval.py', ('observe_administrative_queue', 'reservation_attempt_matches'),
+                          dict(need=self.need, digest=fixtures.digest,
+                               load=lambda _: (self.store, plan), read_attempt=missing_attempt,
+                               observe_controller_precheck=observe_precheck))
+        with self.fixture.queue() as queue:
+            first = queue.enqueue('admin', ident, KEY[0], INTENT, resources)
+            second = queue.enqueue('admin', '1' * 32, KEY[1], INTENT, resources)
+            first = queue.lookup('id', first['id'])
+            queue.claim(first)
+            queue.update(first, 'admin', 'administrative_attempt_reserved', plan_id=ident,
+                         controller_attempt_sha256=INTENT)
+            queue.observe = admin['observe_administrative_queue']
+            queue.refresh()
+            held = queue.lookup('id', first['id'])
+            following = queue.lookup('id', second['id'])
+            self.assertEqual((held['state'], held['events'][-1]['reason']),
+                             ('reconcile', 'administrative_attempt_unresolved'))
+            self.assertEqual((following['state'], queue.public(following)['position']), ('waiting', 2))
+
+            proof = {'attempt': {'operation_id': OPERATION}, 'at': self.fixture.now}
+            with queue.change():
+                held['controller_attempt_expiry'] = proof
+                queue.store(held)
+            queue.refresh()
+            closed = queue.lookup('id', first['id'])
+            following = queue.lookup('id', second['id'])
+            self.assertEqual((closed['state'], closed['precheck_closure_sha256']), ('expired', SCOPE))
+            self.assertEqual((closed['events'][-1]['reason'], closed['events'][-1]['effect']), (reason, 'not_started'))
+            self.assertEqual((following['state'], queue.public(following)['position']), ('offered', 1))
 
 
 

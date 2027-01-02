@@ -80,6 +80,12 @@ NAME = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}')
 SCRIPTS = ('apply', 'check', 'rollback')
 PRECHECK = 'precheck'
 PRECHECK_RETRY, PRECHECK_PAUSE = 120, 10
+CONTROLLER_PRECHECK_CLOSED = 'administrative_precheck_closed_without_effect'
+PRECHECK_UNPROVEN = 'precheck_closure_unproven'
+PRECHECK_RECORD = re.compile(r'precheck-([0-9a-f]{32})-(start|end)\.json')
+PRECHECK_LOG = re.compile(r'controller-precheck-[0-9a-f]{8}\.log')
+CONTROLLER_PROBE_MARKER = 'controller-executor-bash-ok'
+CONTROLLER_PROBE_TIMEOUT = 15
 PRECHECK_LIMITS = ['-p', 'RuntimeMaxSec=60', '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=read-only', '-p', 'PrivateTmp=yes',
                    '-p', 'NoNewPrivileges=yes', '-p', 'InaccessiblePaths=-/run/dbus/system_bus_socket -/run/systemd/private']
 LEFT = 'admin-approval'
@@ -1476,6 +1482,7 @@ def check_exception_delivery(base, plan):
     reports = {r['sha256'] for r in review['rounds']}
     prior = []
     expired = []
+    approvals = set()
     for folder in STATE.iterdir():
         if folder == base or not valid_id(folder.name) or not os.path.lexists(folder / 'plan.json'):
             continue
@@ -1485,18 +1492,27 @@ def check_exception_delivery(base, plan):
         evidence = validate(other)['review']
         if evidence['delivery_id'] == review['delivery_id']:
             need(extends_history(evidence, review) and outcome(folder) is None
-                 and not any(os.path.lexists(folder / marker) for marker in ('script-started', 'precheck-start'))
-                 and not any((folder / 'backup').iterdir()) and not any(folder.glob('*.log')),
+                 and not os.path.lexists(folder / 'script-started'),
                  'exception_delivery_sealed')
+            if controller_successor(other) and (controller_precheck_artifacts(folder)
+                                               or any({'precheck_runs', 'precheck_closure_sha256',
+                                                       'controller_attempt_sha256', 'controller_attempt_expiry'} & row.keys()
+                                                      for row in controller_precheck_jobs(folder))
+                                               or controller_approved_requests(folder, time.time())):
+                approvals.update((folder, op) for op in closed_controller_precheck(folder, other, plan))
+            else:
+                need(not os.path.lexists(folder / 'precheck-start') and not any(folder.glob('*.log'))
+                     and not any((folder / 'backup').iterdir()),
+                     'exception_delivery_sealed')
             expired.extend((folder, request) for request in requests(folder))
             prior.append(folder.name)
             continue
         need(not any(r['review_id'] in ids or r['sha256'] in reports for r in evidence['rounds']),
              'exception_review_duplicate')
-    return sorted(prior), expired
+    return sorted(prior), expired, approvals
 
 
-def close_expired_requests(expired, *, allow_declined=False):
+def close_expired_requests(expired, *, allow_declined=False, approvals=()):
     if not expired:
         return []
     # Both installed voting routes lock this exact directory before publishing
@@ -1535,6 +1551,8 @@ def close_expired_requests(expired, *, allow_declined=False):
                           ('approval_sha256' if decision == 'approved' else 'decline_sha256'): digest(vote)}
             else:
                 need(now >= request['expires_at'] and not os.path.lexists(witness), 'exception_delivery_sealed')
+            if (folder, operation) in approvals:
+                need(record['decision'] == 'expired_after_approval', 'precheck_closure_unproven')
             audit.append((folder, operation, reply, record))
         for folder, operation, reply, record in audit:
             if record['decision'] != 'expired_without_vote' or allow_declined:
@@ -1603,7 +1621,7 @@ def seal_plan(folder, plan):
         _, stored = load(plan_id)
         need(stored == plan, 'plan_changed')
         return plan_id
-    prior, expired = check_exception_delivery(base, plan) if exceptional(plan) else ([], [])
+    prior, expired, approvals = check_exception_delivery(base, plan) if exceptional(plan) else ([], [], ())
     driver = gate_driver(plan) if plan['schema'] == 2 else None
     scripts = {i['source'] for i in plan['scripts'].values()}
     temp = STATE / ('.' + secrets.token_hex(8))
@@ -1628,7 +1646,7 @@ def seal_plan(folder, plan):
         if driver is not None:
             write_new(temp / 'source' / GATE_COPY, driver)
         write_new(temp / 'plan.json', raw(plan) + b'\n')
-        closures = close_expired_requests(expired)
+        closures = close_expired_requests(expired, approvals=approvals)
         if closures:
             write_new(temp / 'expired-requests.json', raw(closures) + b'\n')
         os.rename(temp, base)
@@ -1928,16 +1946,38 @@ def requests(base):
 
 
 def answered(request):
-    """The recorded answer, only to decide what may be asked next. An unreadable
-    record of another plan must not close the channel; this plan's own answer is
-    read again, strictly, before anything changes."""
+    """The recorded answer for diagnostics."""
     with contextlib.suppress(OSError, ValueError, AttributeError):
         return read_json(c.OWNER_STATE / (request['operation_id'] + '.json')).get('decision')
 
 
+def registered_owner_decision(base, request, at):
+    operation = request['operation_id']
+    need(valid_id(operation), 'owner_request_envelope_changed')
+    name = operation + '.json'
+    uid = responder()
+    need(read_json(base / 'requests' / name) == request
+         and read_json(REQUESTS / name) == {'uid': uid, 'request': request}, 'owner_request_envelope_changed')
+    return c.read_owner_decision(request, uid, at)
+
+
+def authenticated_owner_decision(base, request, at):
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, OverflowError, AttributeError):
+        return registered_owner_decision(base, request, at)
+    return 'pending'
+
+
+def authenticated_decline(base, request, now):
+    with contextlib.suppress(KeyError, TypeError, OverflowError):
+        at = min(now, math.nextafter(request['expires_at'], -math.inf))
+        return authenticated_owner_decision(base, request, at) == 'declined'
+    return False
+
+
 def declined(base):
     """A refusal is final for the plan, also when nobody was waiting for it."""
-    return any(answered(request) == 'declined' for request in requests(base))
+    now = time.time()
+    return any(authenticated_decline(base, request, now) for request in requests(base))
 
 
 def effect(plan):
@@ -1949,16 +1989,22 @@ def effect(plan):
 
 
 def channel_requests():
-    return [r for folder in STATE.glob('[0-9a-z]*') if (folder / 'requests').is_dir() for r in requests(folder)]
+    return [r for _, r in located_channel_requests()]
+
+
+def located_channel_requests():
+    return [(folder, r) for folder in STATE.glob('[0-9a-z]*') if (folder / 'requests').is_dir()
+            for r in requests(folder)]
 
 
 def check_channel_slot(base):
     now = time.time()
-    sent = channel_requests()
-    need(not any(now < r['expires_at'] and answered(r) not in ('approved', 'declined') for r in sent),
+    sent = located_channel_requests()
+    need(not any(now < r['expires_at'] and authenticated_owner_decision(folder, r, now) not in ('approved', 'declined')
+                 for folder, r in sent),
          'request_already_active')
     if CHANNEL_DAILY is not None:
-        used = sum(now - r['issued_at'] < DAY for r in sent)
+        used = sum(now - r['issued_at'] < DAY for _, r in sent)
         current = read_json(base / 'plan.json') if (base / 'plan.json').exists() else {}
         gate = current.get('gate_hold', {})
         if gate.get('action') == 'engage' or (os.path.lexists(STATE / GATE_MARKER) and gate.get('action') != 'release'):
@@ -2040,12 +2086,11 @@ def check_declines(base, plan):
 
 def check_exception_requests(base, plan):
     paths = declared_targets(plan)
+    now = time.time()
     for folder in STATE.glob('[0-9a-f]*'):
         if folder == base or os.path.lexists(folder / 'attempt.json'):
             continue
-        pending = [r for r in requests(folder) if time.time() < r['expires_at'] and
-                   answered(r) in (None, 'approved')]
-        if pending:
+        if any(now < r['expires_at'] and not authenticated_decline(folder, r, now) for r in requests(folder)):
             other = read_json(folder / 'plan.json')
             need(not (exceptional(other) or exceptional(plan))
                  or not overlaps_targets(paths, declared_targets(other)), 'exception_request_conflict')
@@ -2098,7 +2143,7 @@ def ask(plan_id):
         if not request:
             check_channel_slot(base)
             check_request_preconditions(base, plan)
-        require_administrative_turn(base, plan)
+        turn = require_administrative_turn(base, plan)
         if request:
             path = REQUESTS / (request['operation_id'] + '.json')
             if os.path.lexists(path):
@@ -2106,6 +2151,9 @@ def ask(plan_id):
             else:
                 recover_owner_request(base, plan, request)
             return request
+        if controller_successor(plan):
+            check_controller_executor(base)
+            need(time.time() < turn['expires'], 'queue_waiting_for_turn')
         check_program_unchanged(plan)
         summary, scope = notice(plan)
         return send(base, plan['domain'], level(plan), summary, binding(plan), scope)
@@ -2206,13 +2254,11 @@ def dossier_selection_conflict():
                     or request.get('facts') != scope):
                 continue
             now = time.time()
-            if now < request['expires_at']:
-                decision = c.read_owner_decision(request, responder(), now)
-                if decision in ('pending', 'approved') and (
-                        conflict is None or request['expires_at'] < conflict['retry_after']):
-                    conflict = {'reason': 'dossier_selection_decision_open', 'plan_id': base.name,
-                                'operation_id': request['operation_id'], 'retry_after': request['expires_at'],
-                                'next_event': 'administrative_applied_declined_or_expired'}
+            if (now < request['expires_at'] and not authenticated_decline(base, request, now)
+                    and (conflict is None or request['expires_at'] < conflict['retry_after'])):
+                conflict = {'reason': 'dossier_selection_decision_open', 'plan_id': base.name,
+                            'operation_id': request['operation_id'], 'retry_after': request['expires_at'],
+                            'next_event': 'administrative_applied_declined_or_expired'}
     return conflict
 
 
@@ -2249,9 +2295,9 @@ def unit(base, name):
     return f'raspberry-admin-approval-{base.name[:12]}-{name}.service'
 
 
-def systemd(*args):
+def systemd(*args, timeout=330):
     return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          timeout=330, pass_fds=tuple(HELD_LOCKS) if args[0] == '/usr/bin/systemd-run' else (),
+                          timeout=timeout, pass_fds=tuple(HELD_LOCKS) if args[0] == '/usr/bin/systemd-run' else (),
                           env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C.UTF-8'})
 
 
@@ -2263,36 +2309,353 @@ def stopped(base, *, include_precheck=False):
         need(state in (b'inactive', b'failed', b'unknown'), 'script_still_running')
 
 
+def precheck_units_absent(base):
+    # Inspect the manager without stopping anything. A listed unit, pending
+    # job or failed query leaves the execution state unconfirmed.
+    units = [unit(base, name) for name in (PRECHECK, *SCRIPTS)]
+    for args in (('list-units', '--all', '--plain'), ('list-jobs',)):
+        result = systemd('/usr/bin/systemctl', *args, '--no-pager', '--no-legend', *units)
+        need(result.returncode == 0 and not result.stdout.strip(), 'precheck_units_unconfirmed')
+
+
+def precheck_artifacts_present(base):
+    return any(base.glob('precheck-*')) or any(base.glob('controller-precheck-*.log'))
+
+
+def controller_precheck_artifacts(base):
+    return (precheck_artifacts_present(base) or any(base.glob('*.log'))
+            or any((base / 'backup').iterdir()))
+
+
+def controller_precheck_jobs(base):
+    if not os.path.lexists(STATE / '.deployment-queue.sqlite3'):
+        return []
+    return [row for row in committed_queue_records() if row.get('plan_id') == base.name]
+
+
+def controller_approved_requests(base, now):
+    approved = set()
+    for request in requests(base):
+        operation = request['operation_id']
+        need(valid_id(operation) and finite_time(request['expires_at']), PRECHECK_UNPROVEN)
+        name = operation + '.json'
+        witness = os.path.lexists(REQUESTS.parent / 'terminal-witnesses' / name)
+        if not witness and (not os.path.lexists(c.OWNER_STATE / name) or expired_without_vote(request)):
+            continue
+        at = min(now, math.nextafter(request['expires_at'], -math.inf))
+        decision = registered_owner_decision(base, request, at)
+        need(decision in ('approved', 'declined'), PRECHECK_UNPROVEN)
+        if decision == 'approved':
+            approved.add(operation)
+    return approved
+
+
+def precheck_artifact(path, maximum):
+    body, info = read_regular(path, maximum)
+    need(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o600,
+         PRECHECK_UNPROVEN)
+    return body
+
+
+def controller_precheck_history(base, plan, now, *, check_baseline=True):
+    reason = PRECHECK_UNPROVEN
+    marker = base / 'precheck-start'
+    need(controller_successor(plan) and os.path.lexists(marker) and precheck_artifact(marker, 0) == b'', reason)
+    item, = plan['files']
+    if check_baseline:
+        need(file_image(plan, item) == item['before'], 'precheck_baseline_changed')
+    ordinary = {'plan.json', 'backup', 'source', 'requests', 'precheck-start',
+                'supersedes.json', 'expired-requests.json'}
+    names = {path.name for path in base.iterdir()}
+    starts, ends, logs = set(), set(), set()
+    for name in names - ordinary:
+        record = PRECHECK_RECORD.fullmatch(name)
+        if record:
+            (starts if record[2] == 'start' else ends).add(record[1])
+        elif PRECHECK_LOG.fullmatch(name):
+            logs.add(name)
+        else:
+            need(re.fullmatch(r'retired-[0-9a-f]{32}\.json', name), reason)
+    need(starts and starts == ends, reason)
+    history = []
+    seen_logs = set()
+    uid = responder()
+    plan_sha = digest(plan)
+    program = item['before'][0]
+    binding_sha = digest([plan, c.owner_identities(), program])
+    for run in sorted(starts):
+        start = decode_json(precheck_artifact(base / f'precheck-{run}-start.json', 32768))
+        end = decode_json(precheck_artifact(base / f'precheck-{run}-end.json', 32768))
+        exact(start, ('run_id', 'operation_id', 'request_sha256', 'program_sha256', 'plan_sha256', 'queue_id', 'at'), reason)
+        exact(end, ('start_sha256', 'result', 'at', 'logs'), reason)
+        operation = start['operation_id']
+        need(start['run_id'] == run and valid_id(operation) and valid_id(start['queue_id']) and start['plan_sha256'] == plan_sha
+             and start['program_sha256'] == program and end['start_sha256'] == digest(start)
+             and finite_time(start['at']) and finite_time(end['at']) and start['at'] <= end['at'] <= now
+             and end['result'] in ('passed', 'failed', 'not_started'), reason)
+        name = operation + '.json'
+        request = read_json(base / 'requests' / name)
+        need(request['operation_id'] == operation and digest(request) == start['request_sha256']
+             and read_json(REQUESTS / name) == {'uid': uid, 'request': request}
+             and finite_time(request['issued_at']) and finite_time(request['expires_at'])
+             and request['issued_at'] <= start['at'] < request['expires_at'] - 5
+             and request_matches(plan, request, binding_sha)
+             and c.read_owner_decision(request, uid, start['at']) == 'approved', reason)
+        kept = end['logs']
+        need(type(kept) is dict and kept.keys() <= logs - seen_logs, reason)
+        if end['result'] == 'not_started':
+            need(not kept and end['at'] >= request['expires_at'] - 5, reason)
+        else:
+            need(kept, reason)
+        for log, expected in kept.items():
+            need(sha(precheck_artifact(base / log, 16384)) == expected, reason)
+        seen_logs.update(kept)
+        history.append((start, end, request))
+    need(seen_logs == logs, reason)
+    return history
+
+
+def verified_controller_prechecks(base, plan, now, jobs, *, check_baseline=True):
+    """Match the complete local history to the reservations that witnessed it."""
+    reason = PRECHECK_UNPROVEN
+    need(all(('controller_attempt_sha256' in job) == ('controller_attempt_expiry' in job)
+             for job in jobs), reason)
+    journal = {job['id']: job for job in jobs if
+               {'precheck_runs', 'precheck_closure_sha256', 'controller_attempt_expiry'} & job.keys()}
+    if not journal and not controller_precheck_artifacts(base):
+        return []
+    history = controller_precheck_history(base, plan, now, check_baseline=check_baseline)
+    need({start['queue_id'] for start, _, _ in history} == journal.keys(), reason)
+    backup = base / 'backup'
+    need(stat.S_ISDIR(backup.lstat().st_mode), reason)
+    names = {path.name for path in backup.iterdir()}
+    if names or any('precheck_runs' in job for job in journal.values()):
+        need(names == {'0'} and sha(precheck_artifact(backup / '0', 8 * 1024 * 1024))
+             == plan['files'][0]['before'][0], reason)
+    resources = plan_resources(base, plan)
+    for queue_id, job in journal.items():
+        runs = queue_precheck_history(queue_id, history)
+        need(not job.get('resume_state') and job['intent'] == digest(plan) and job['resources'] == resources
+             and all(job['created'] <= start['at'] for start, _, _ in runs), reason)
+        if 'precheck_runs' in job:
+            need(job['precheck_runs'] == {start['run_id']: {'start_sha256': digest(start), 'end_sha256': digest(end)}
+                                         for start, end, _ in runs}, reason)
+        if job['state'] == 'expired':
+            need(job['events'] and job.get('precheck_closure_sha256') == precheck_closure_digest(job, runs), reason)
+            event = job['events'][-1]
+            need(event['state'] == 'expired' and event['reason'] == CONTROLLER_PRECHECK_CLOSED
+                 and event['effect'] == 'not_started' and finite_time(event['at'])
+                 and job['expires'] <= event['at'] <= now
+                 and all(max(end['at'], request['expires_at']) <= event['at'] for _, end, request in runs), reason)
+            verify_controller_attempt_expiry(job, plan, runs, event['at'])
+        else:
+            need(job['state'] in ('admin', 'reconcile') and 'precheck_runs' in job
+                 and 'precheck_closure_sha256' not in job, reason)
+            verify_controller_attempt_expiry(job, plan, runs, now)
+    return history
+
+
+def precheck_closure_digest(job, runs):
+    if 'controller_attempt_expiry' in job:
+        return digest([runs, job['controller_attempt_expiry']])
+    return digest(runs)
+
+
+def verify_controller_attempt_expiry(job, plan, runs, now):
+    if 'controller_attempt_expiry' not in job:
+        return
+    reason = PRECHECK_UNPROVEN
+    proof = job['controller_attempt_expiry']
+    exact(proof, ('attempt', 'precheck_run', 'at'), reason)
+    attempt = proof['attempt']
+    exact(attempt, ('operation_id', 'program_sha256', 'owner_exception', 'at'), reason)
+    need(job['controller_attempt_sha256'] == digest(attempt)
+         and finite_time(attempt['at']) and finite_time(proof['at']) and proof['at'] <= now, reason)
+    need(any(start['run_id'] == proof['precheck_run'] and end['result'] == 'passed'
+             and attempt['operation_id'] == request['operation_id']
+             and attempt['program_sha256'] == start['program_sha256']
+             and attempt['owner_exception'] == exception_acceptance(plan, request)
+             and end['at'] <= attempt['at'] < request['expires_at'] - 5 <= proof['at']
+             for start, end, request in runs), reason)
+
+
+@contextlib.contextmanager
+def controller_reservation_change(base, plan, reservation):
+    # The caller holds the administrative and house locks through ready and commit.
+    with deployment_queue() as queue, queue.change():
+        job = queue.lookup('id', reservation)
+        need(job and job.get('plan_id') == base.name and not job.get('resume_state')
+             and job['intent'] == digest(plan) and job['resources'] == plan_resources(base, plan), PRECHECK_UNPROVEN)
+        queue.require_turn(job, ('admin',))
+        yield job
+        queue.store(job)
+
+
+def record_precheck_run(base, plan, start, end=None):
+    # Keep every run beyond the event ring.
+    with controller_reservation_change(base, plan, start['queue_id']) as job:
+        runs = job.setdefault('precheck_runs', {})
+        run = start['run_id']
+        opened = {'start_sha256': digest(start), 'end_sha256': None}
+        if end is None:
+            need(run not in runs, PRECHECK_UNPROVEN)
+        else:
+            need(runs.get(run) == opened, PRECHECK_UNPROVEN)
+            opened['end_sha256'] = digest(end)
+        runs[run] = opened
+
+
+def checked_controller_prechecks(base, plan, request):
+    now = time.time()
+    history = verified_controller_prechecks(base, plan, now, controller_precheck_jobs(base))
+    proven = {previous['operation_id'] for _, _, previous in history}
+    need(controller_approved_requests(base, now) <= proven | {request['operation_id']}, PRECHECK_UNPROVEN)
+    if history:
+        precheck_units_absent(base)
+    return history
+
+
+def controller_precheck(base, plan, request, turn, deadline):
+    """Journal a ready call, including all its isolated executions.
+
+    Use status and queue status for the same plan and reservation after an
+    interruption. Run (or run-queued with the original credentials) can
+    revalidate the precheck while the approval is usable. Before an attempt,
+    rollback has no installation to reverse. Missing proof keeps
+    the turn in reconciliation and must be recovered from the original records.
+    After both windows expire, the queue can close a fully proved precheck
+    with the original image still live and all stage units confirmed absent.
+    """
+    check_program_unchanged(plan)
+    need(time.time() < deadline, 'request_expired')
+    checked_controller_prechecks(base, plan, request)
+    before = set(base.glob('*.log'))
+    run = secrets.token_hex(16)
+    start = {'run_id': run, 'operation_id': request['operation_id'], 'request_sha256': digest(request),
+             'program_sha256': LOADED_PROGRAM_SHA256, 'plan_sha256': digest(plan),
+             'queue_id': turn['id'], 'at': time.time()}
+    need(start['at'] < deadline, 'request_expired')
+    record_precheck_run(base, plan, start)
+    if not os.path.lexists(base / 'precheck-start'):
+        write_new(base / 'precheck-start', b'')
+    backup = base / 'backup' / '0'
+    if not os.path.lexists(backup):
+        body, _ = read_regular(PROGRAM)
+        need(sha(body) == start['program_sha256'], 'precheck_baseline_changed')
+        write_new(backup, body)
+    record_operation(base, f'precheck-{run}-start', start)
+    failure = None
+    result = 'passed'
+    if time.time() >= deadline:
+        # Only this branch can close the run without having called ready.
+        failure = ValueError('request_expired')
+        result = 'not_started'
+    else:
+        try:
+            ready(base, plan, deadline)
+        except ValueError as error:
+            if str(error) != PRECHECK + '_failed':
+                raise
+            failure = error
+            result = 'failed'
+    check_program_unchanged(plan)
+    item, = plan['files']
+    need(file_image(plan, item) == item['before'], 'precheck_baseline_changed')
+    logs = set(base.glob('*.log')) - before
+    need(bool(logs) == (result != 'not_started')
+         and all(PRECHECK_LOG.fullmatch(path.name) for path in logs), PRECHECK_UNPROVEN)
+    end = {
+        'start_sha256': digest(start), 'result': result, 'at': time.time(),
+        'logs': {path.name: sha(precheck_artifact(path, 16384)) for path in logs},
+    }
+    record_operation(base, f'precheck-{run}-end', end)
+    record_precheck_run(base, plan, start, end)
+    if failure:
+        raise failure
+    return run
+
+
+def queue_precheck_history(queue_id, history):
+    return [row for row in history if row[0]['queue_id'] == queue_id]
+
+
+def closed_controller_precheck(base, previous, plan):
+    reason = PRECHECK_UNPROVEN
+    need(controller_successor(previous) and controller_successor(plan)
+         and len(previous['review']['rounds']) == len(plan['review']['rounds']), reason)
+    old, = previous['files']
+    new, = plan['files']
+    need(old['path'] == new['path'] and old['before'] == new['before']
+         and previous['baseline'] == plan['baseline'], 'precheck_baseline_changed')
+    need(old['after'] != new['after'] or any(previous['scripts'][name]['sha256'] != value['sha256']
+             for name, value in plan['scripts'].items()), 'exception_delivery_sealed')
+    _, sealed_plan = load(base.name)
+    need(previous == sealed_plan and os.path.lexists(STATE / '.deployment-queue.sqlite3'), reason)
+    with house_lock(time.time() + 10), deployment_queue() as queue:
+        queue.refresh()
+        now = time.time()
+        jobs = controller_precheck_jobs(base)
+        history = verified_controller_prechecks(base, previous, now, jobs)
+        need(not any(row.get('plan_id') == base.name for row in queue.active()), reason)
+        proven = {request['operation_id'] for _, _, request in history}
+        need(proven and controller_approved_requests(base, now) == proven, reason)
+        precheck_units_absent(base)
+    return proven
+
+
+def run_script_unit(service, limits, command, **options):
+    return systemd('/usr/bin/systemd-run', '--expand-environment=no', '--quiet', '--wait', '--pipe', '--collect', '--unit', service,
+                   '-p', 'CPUQuota=50%', '-p', 'MemoryMax=512M', '-p', 'MemorySwapMax=0', '-p', 'TasksMax=64',
+                   '-p', 'IOWeight=20', '-p', 'RuntimeMaxSec=240', '-p', 'TimeoutStopSec=10', *limits, *command, **options)
+
+
+def run_controller_unit(base, phase, credential, **options):
+    # Bash probes sockets and stdin at startup. Both calls stay denied.
+    limits = ['-p', credential, '-p', 'DynamicUser=yes',
+              '-p', 'NoNewPrivileges=yes', '-p', 'CapabilityBoundingSet=',
+              '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=yes',
+              '-p', 'PrivateTmp=yes', '-p', 'PrivateDevices=yes', '-p', 'PrivateNetwork=yes',
+              '-p', 'RestrictNamespaces=yes', '-p', 'ProtectProc=invisible',
+              '-p', 'ProtectKernelTunables=yes', '-p', 'ProtectControlGroups=yes',
+              '-p', 'SystemCallArchitectures=native',
+              '-p', 'SystemCallFilter=~@network-io io_uring_setup socket:EPERM getpeername:EPERM',
+              '-p', 'RuntimeMaxSec=60']
+    command = ('/bin/bash', '-o', 'pipefail', '-c',
+               '/bin/bash "$CREDENTIALS_DIRECTORY/stage.sh" 2>&1 | /usr/bin/tail -c 16384')
+    return run_script_unit(unit(base, phase), limits, command, **options)
+
+
+def check_controller_executor(base):
+    credential = f'SetCredential=stage.sh:(( EUID != 0 )) && echo {CONTROLLER_PROBE_MARKER}'
+    reason = 'controller_executor_probe_failed'
+    try:
+        result = run_controller_unit(base, 'executor-probe', credential, timeout=CONTROLLER_PROBE_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError(reason) from None
+    need(result.returncode == 0 and result.stdout == (CONTROLLER_PROBE_MARKER + '\n').encode(), reason)
+
+
 def execute(base, name, path):
     """Capped, so that a reviewed script cannot take the house down by load."""
-    # Even if the client disappears, systemd must not overlap gate operations.
     phase = name.removeprefix('exception-').removeprefix('controller-')
-    service = GATE_UNIT if phase == 'gate' else unit(base, phase)
-    # The review guarantees that a precheck only reads. These limits stop direct file
-    # writes by mistake; root with the Docker socket could still act on purpose.
-    limits = PRECHECK_LIMITS if phase == PRECHECK else []
-    command = ('/bin/bash', '-o', 'pipefail', '-c', '/bin/bash "$1" 2>&1 | /usr/bin/tail -c 16384', name, str(path))
     if name.startswith('controller-'):
-        # The manager loads the sealed script for an isolated, non-root unit.
-        # No privileged sockets or host-writable directories are available.
-        limits = ['-p', f'LoadCredential=stage.sh:{path}', '-p', 'DynamicUser=yes',
-                  '-p', 'NoNewPrivileges=yes', '-p', 'CapabilityBoundingSet=',
-                  '-p', 'ProtectSystem=strict', '-p', 'ProtectHome=yes',
-                  '-p', 'PrivateTmp=yes', '-p', 'PrivateDevices=yes', '-p', 'PrivateNetwork=yes',
-                  '-p', 'RestrictNamespaces=yes', '-p', 'ProtectProc=invisible',
-                  '-p', 'ProtectKernelTunables=yes', '-p', 'ProtectControlGroups=yes',
-                  '-p', 'SystemCallArchitectures=native', '-p', 'SystemCallFilter=~@network-io io_uring_setup',
-                  '-p', 'RuntimeMaxSec=60']
-        command = ('/bin/bash', '-o', 'pipefail', '-c',
-                   '/bin/bash "$CREDENTIALS_DIRECTORY/stage.sh" 2>&1 | /usr/bin/tail -c 16384')
-    elif phase != name:
-        readonly = ' '.join('-' + path for path in sorted(exception_protected_paths()))
-        limits = [*limits, '-p', f'ReadOnlyPaths={readonly}', '-p',
-                  'CapabilityBoundingSet=~CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_SYS_MODULE CAP_SYS_RAWIO']
-    result = systemd('/usr/bin/systemd-run', '--expand-environment=no', '--quiet', '--wait', '--pipe', '--collect', '--unit', service,
-                     '-p', 'CPUQuota=50%', '-p', 'MemoryMax=512M', '-p', 'MemorySwapMax=0', '-p', 'TasksMax=64',
-                     '-p', 'IOWeight=20', '-p', 'RuntimeMaxSec=240', '-p', 'TimeoutStopSec=10', *limits,
-                     *command)
+        try:
+            result = run_controller_unit(base, phase, f'LoadCredential=stage.sh:{path}')
+        except subprocess.TimeoutExpired as error:
+            if phase == PRECHECK and error.stdout is not None:
+                write_new(base / f'{name}-{secrets.token_hex(4)}.log', error.stdout[-16384:])
+            raise
+    else:
+        # Even if the client disappears, systemd must not overlap gate operations.
+        service = GATE_UNIT if phase == 'gate' else unit(base, phase)
+        # For other prechecks, these limits guard against accidental direct writes.
+        limits = PRECHECK_LIMITS if phase == PRECHECK else []
+        command = ('/bin/bash', '-o', 'pipefail', '-c', '/bin/bash "$1" 2>&1 | /usr/bin/tail -c 16384', name, str(path))
+        if phase != name:
+            readonly = ' '.join('-' + path for path in sorted(exception_protected_paths()))
+            limits = [*limits, '-p', f'ReadOnlyPaths={readonly}', '-p',
+                      'CapabilityBoundingSet=~CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_SYS_MODULE CAP_SYS_RAWIO']
+        result = run_script_unit(service, limits, command)
     write_new(base / f'{name}-{secrets.token_hex(4)}.log', result.stdout[-16384:])
     return result.returncode
 
@@ -2583,7 +2946,7 @@ def apply(plan_id, request):
         check_operation_reconciled(base, plan)
         if 'nodered_migration' not in plan:
             check_dossier_rounds(base, plan)
-        require_administrative_turn(base, plan)
+        turn = require_administrative_turn(base, plan)
         with house_lock(deadline), uninterrupted():
             check_program_unchanged(plan)
             need(request_matches(plan, request, digest(binding(plan))), 'plan_changed')
@@ -2612,9 +2975,13 @@ def apply(plan_id, request):
                 if not os.path.lexists(base / 'recovery-start.json'):
                     record_operation(base, 'recovery-start', link)
                 stop_recovery_units(incident, link)
-            if exceptional(plan) and PRECHECK in plan['scripts'] and not os.path.lexists(base / 'precheck-start'):
-                write_new(base / 'precheck-start', b'')
-            ready(base, plan, deadline)
+            precheck_run = None
+            if controller_successor(plan):
+                precheck_run = controller_precheck(base, plan, request, turn, deadline)
+            else:
+                if exceptional(plan) and PRECHECK in plan['scripts'] and not os.path.lexists(base / 'precheck-start'):
+                    write_new(base / 'precheck-start', b'')
+                ready(base, plan, deadline)
             need(time.time() < deadline, 'request_expired')
             check_program_unchanged(plan)
             need(request_matches(plan, request, digest(binding(plan))), 'plan_changed')
@@ -2634,26 +3001,31 @@ def apply(plan_id, request):
                 now = time.time()
                 need(sum(now - r['issued_at'] < DAY for r in channel_requests()) + 2 <= CHANNEL_DAILY,
                      'gate_release_capacity')
-            return commit_stage(base, plan, request)
+            return commit_stage(base, plan, request, precheck_run=precheck_run)
 
 
-def commit_stage(base, plan, request, release=None):
+def commit_stage(base, plan, request, release=None, *, precheck_run=None):
     if release:
         need(not exceptional(plan) and 'recovery' not in plan, 'release_scope')
         check_operation_reconciled(base, plan)
         check_controller_transition(base, plan)
-    for index, item in enumerate(plan['files']):
-        if item['before'] is not None and 'operation' not in plan:
-            body, _ = read_regular(target(item['path']))
-            need(sha(body) == item['before'][0], 'baseline_changed')
-            kept = base / 'backup' / str(index)
-            kept.unlink(missing_ok=True)
-            write_new(kept, body)
-    if controller_successor(plan):
-        require_administrative_turn(base, plan)
+    successor = controller_successor(plan)
+    if successor:
+        turn = require_administrative_turn(base, plan)
+        history = checked_controller_prechecks(base, plan, request)
+        need(any(start['run_id'] == precheck_run and previous == request and end['result'] == 'passed'
+                 for start, end, previous in queue_precheck_history(turn['id'], history)), PRECHECK_UNPROVEN)
         check_operation_reconciled(base, plan)
         check_dossier_rounds(base, plan)
         check_controller_transition(base, plan)
+    else:
+        for index, item in enumerate(plan['files']):
+            if item['before'] is not None and 'operation' not in plan:
+                body, _ = read_regular(target(item['path']))
+                need(sha(body) == item['before'][0], 'baseline_changed')
+                kept = base / 'backup' / str(index)
+                kept.unlink(missing_ok=True)
+                write_new(kept, body)
     migration = 'nodered_migration' in plan
     derived = {}
     if migration:
@@ -2663,7 +3035,6 @@ def commit_stage(base, plan, request, release=None):
         write_new(unit_backup, before['unit'])
         need(nodered_migration_proof(base, plan, backup=True) == (before, after), 'nodered_migration_baseline')
         derived = {str(path): after[role] for role, (path, _) in nodered_migration_files().items()}
-    # From here on the approval is spent, whatever happens next.
     now = time.time()
     attempt = {'operation_id': request['operation_id'], 'at': now, 'program_sha256': LOADED_PROGRAM_SHA256}
     if not release:
@@ -2678,6 +3049,19 @@ def commit_stage(base, plan, request, release=None):
         attempt['owner_exception'] = exception_acceptance(plan, request)
     if release:
         attempt['release'] = release
+    if successor:
+        with controller_reservation_change(base, plan, turn['id']) as job:
+            need('controller_attempt_sha256' not in job, 'plan_consumed')
+            job['controller_attempt_sha256'] = digest(attempt)
+        at = time.time()
+        if at >= request['expires_at'] - 5:
+            # Only this branch can prove the process stopped before writing the attempt.
+            with controller_reservation_change(base, plan, turn['id']) as job:
+                need(job.get('controller_attempt_sha256') == digest(attempt)
+                     and 'controller_attempt_expiry' not in job, PRECHECK_UNPROVEN)
+                job['controller_attempt_expiry'] = {'attempt': attempt, 'precheck_run': precheck_run, 'at': at}
+            raise ValueError('request_expired')
+    # This record spends the approval, whatever happens next.
     record_operation(base, 'attempt', attempt)
     if plan['schema'] == 2:
         try:
@@ -3128,6 +3512,58 @@ def preserves_authorizer_dependencies(base, plan, reverting):
     return True
 
 
+def applied_request_consumed(base, plan, request, now):
+    """Prove that this exact exceptional request was spent on a successful write."""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, OverflowError):
+        attempt = read_attempt(base)
+        operation = attempt['operation_id']
+        program = attempt.get('program_sha256')
+        if (request['operation_id'] != operation or 'release' in attempt or not valid_id(program, SHA)
+                or not all(finite_time(request[key]) for key in ('issued_at', 'expires_at'))
+                or not request['issued_at'] <= attempt['at'] < request['expires_at'] - 5
+                or os.path.lexists(base / ('retired-' + operation + '.json'))):
+            return False
+        result = read_result(base, attempt)
+        if result['result'] != 'applied' or result['at'] > now or not applied_attempt_agrees(base, attempt):
+            return False
+        _, sealed_plan = load(base.name)
+        # The request was bound to the controller that spent it.
+        expected = digest([sealed_plan, c.owner_identities(), program])
+        if sealed_plan != plan or not request_matches(sealed_plan, request, expected):
+            return False
+        return (registered_owner_decision(base, request, attempt['at']) == 'approved'
+                and ('nodered_migration' not in plan or nodered_owner_accepted(request, attempt['at'])))
+    return False
+
+
+def applied_attempt_agrees(base, attempt):
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error):
+        jobs = controller_precheck_jobs(base)
+        journal_fields = {'precheck_runs', 'precheck_closure_sha256', 'controller_attempt_sha256',
+                          'controller_attempt_expiry'}
+        journaled = (any(journal_fields & job.keys() for job in jobs)
+                     or any(PRECHECK_RECORD.fullmatch(path.name) for path in base.glob('precheck-*.json')))
+        matching = False
+        for job in jobs:
+            if (job['state'] == 'expired' and job.get('precheck_closure_sha256') and job.get('events')
+                    and job['events'][-1]['reason'] == CONTROLLER_PRECHECK_CLOSED):
+                if 'controller_attempt_sha256' in job or 'controller_attempt_expiry' in job:
+                    proof = job['controller_attempt_expiry']
+                    need(job['controller_attempt_sha256'] == digest(proof['attempt']) != digest(attempt), PRECHECK_UNPROVEN)
+                continue
+            if not reservation_attempt_matches(job, attempt):
+                return False
+            if 'controller_attempt_sha256' in job:
+                plan = read_json(base / 'plan.json')
+                need(not matching and job['state'] in ('admin', 'reconcile', 'completed')
+                     and not job.get('followup') and not job.get('resume_state')
+                     and job['intent'] == digest(plan) and job['resources'] == plan_resources(base, plan),
+                     PRECHECK_UNPROVEN)
+                matching = True
+        return matching or not journaled
+    return False
+
+
 def check_controller_transition(base, plan, *, reverting=False):
     """Run under the administrative and house locks immediately before a write."""
     paths = declared_targets(plan)
@@ -3178,7 +3614,8 @@ def check_controller_transition(base, plan, *, reverting=False):
         if folder == base or not valid_id(folder.name):
             continue
         state = outcome(folder)
-        open_request = any(now < r['expires_at'] and answered(r) != 'declined' for r in requests(folder))
+        live_requests = [r for r in requests(folder) if now < r['expires_at'] and not authenticated_decline(folder, r, now)]
+        open_request = bool(live_requests)
         active = state not in (None, 'rolled_back') or open_request
         try:
             other = read_json(folder / 'plan.json')
@@ -3189,6 +3626,14 @@ def check_controller_transition(base, plan, *, reverting=False):
                 need(migration_compatible, 'controller_nodered_migration_in_use')
             unreadable.add(folder.name)
             continue
+        if state in ('applied', 'superseded') and exceptional(other):
+            if controller_successor(other):
+                need(applied_attempt_agrees(folder, read_attempt(folder)), 'controller_exception_in_use')
+            if compatible:
+                open_request = any(not applied_request_consumed(folder, other, request, now) for request in live_requests)
+        if state is None and controller_successor(other) and controller_precheck_holds_turn(folder, other, now):
+            # A reader from before the journal must never inherit a live, unproved precheck.
+            raise ValueError('controller_exception_in_use')
         if 'nodered_migration' in other:
             # Older programs cannot inspect this sealed plan or its receipt.
             need(migration_compatible, 'controller_nodered_migration_in_use')
@@ -3348,6 +3793,8 @@ def rollback(plan_id, *, reservation=None):
         state = outcome(base)
         migration = 'nodered_migration' in plan
         need(state in ('applied', 'uncertain', 'needs_person'), 'nothing_to_roll_back')
+        if state == 'applied' and controller_successor(plan):
+            need(applied_attempt_agrees(base, read_attempt(base)), 'administrative_attempt_unresolved')
         need('recovery' not in plan or state != 'applied', 'new_plan_required')
         if 'recovery' in plan:
             recovery_incident(base, plan)
@@ -3564,8 +4011,17 @@ def queue_completion_records():
             and row['events'][-1].get('effect') == 'confirmed' and finite_time(row['events'][-1]['at'])}
 
 
-def confirmed_image(job, plan, result, paths):
+def reservation_attempt_matches(job, attempt):
+    if 'controller_attempt_expiry' in job:
+        return False
+    if 'controller_attempt_sha256' in job or 'precheck_runs' in job:
+        return job.get('controller_attempt_sha256') == digest(attempt)
+    return True
+
+
+def confirmed_image(job, plan, attempt, result, paths):
     return (job and job['intent'] == digest(plan) and result['at'] <= job['events'][-1]['at']
+            and reservation_attempt_matches(job, attempt)
             and all('target:' + sha(path.encode()) in job['resources'] for path in paths))
 
 
@@ -3577,9 +4033,10 @@ def proved_succession(base, plan):
         if not changes:
             return None
         jobs = queue_completion_records()
-        original = read_result(base, read_attempt(base))
+        original_attempt = read_attempt(base)
+        original = read_result(base, original_attempt)
         origin = jobs.get(base.name)
-        if not confirmed_image(origin, plan, original, changes):
+        if not confirmed_image(origin, plan, original_attempt, original, changes):
             return None
         cutoff = origin['events'][-1]['at']
         successors = []
@@ -3607,11 +4064,11 @@ def proved_succession(base, plan):
                  and not os.path.lexists(folder / 'recovery-required.json')
                  and 'release' not in attempt and not {'recovery', 'operation'} & candidate.keys()
                  and digest(candidate)[:32] == folder.name
-                 and confirmed_image(closed, candidate, result, files), 'succession_unconfirmed')
+                 and confirmed_image(closed, candidate, attempt, result, files), 'succession_unconfirmed')
             request = read_json(folder / 'requests' / (attempt['operation_id'] + '.json'))
             need(request['operation_id'] == attempt['operation_id']
                  and request_matches(candidate, request, digest([candidate, c.owner_identities(), attempt['program_sha256']]))
-                 and c.read_owner_decision(request, responder(), attempt['at']) == 'approved', 'succession_unconfirmed')
+                 and registered_owner_decision(folder, request, attempt['at']) == 'approved', 'succession_unconfirmed')
             successors.append((attempt['at'], closed['events'][-1]['at'], folder.name, files))
         chains = {path: [] for path in changes}
         for path, (image, live_image) in changes.items():
@@ -3682,6 +4139,47 @@ def status(plan_id):
             if not os.path.lexists(REQUESTS / (request['operation_id'] + '.json')):
                 return f"waiting_owner:registration_pending_until_{int(request['expires_at'] + 0.999)}"
             return 'waiting_owner:' + c.read_owner_decision(request, responder(), now)
+    return 'prepared'
+
+
+def controller_needs_reconciliation(base, plan, state):
+    if not controller_successor(plan):
+        return False
+    if state is None:
+        return controller_precheck_needs_reconciliation(base, plan, time.time())
+    if state in ('applied', 'superseded'):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, OverflowError):
+            return not applied_attempt_agrees(base, read_attempt(base))
+        return True
+    return False
+
+
+def administrative_status(plan_id):
+    # Keep status as the reader shared with earlier versions.
+    base, plan = load(plan_id)
+    state = outcome(base)
+    if controller_needs_reconciliation(base, plan, state):
+        return 'reconcile'
+    if state == 'uncertain':
+        try:
+            with exclusive(0):
+                state = outcome(base)
+        except ValueError:
+            return 'applying'
+    if state:
+        if state == 'applied' and ('operation' in plan or exceptional(plan)) and not matches_afterimage(plan):
+            return 'needs_person'
+        return state
+    if declined(base):
+        return 'declined'
+    now = time.time()
+    for request in sorted(requests(base), key=lambda r: r['issued_at'], reverse=True):
+        if now < request['expires_at']:
+            if not request_matches(plan, request, digest(binding(plan))):
+                return f"waiting_owner:stale_until_{math.ceil(request['expires_at'])}"
+            if not os.path.lexists(REQUESTS / (request['operation_id'] + '.json')):
+                return f"waiting_owner:registration_pending_until_{int(request['expires_at'] + 0.999)}"
+            return 'waiting_owner:' + authenticated_owner_decision(base, request, now)
     return 'prepared'
 
 
@@ -3758,6 +4256,16 @@ def receipt(plan_id):
     return raw(answer).decode()
 
 
+def administrative_receipt(plan_id):
+    body = receipt(plan_id)
+    base, plan = load(plan_id)
+    answer = json.loads(body)
+    if controller_needs_reconciliation(base, plan, answer['result']):
+        answer['result'] = 'reconcile'
+        return raw(answer).decode()
+    return body
+
+
 def inspect_request(plan_id, notice_sha256):
     base, plan = load(plan_id)
     current_exception(base, plan)
@@ -3825,8 +4333,87 @@ def optional_record(path, maximum=262144):
     return review_record(path, maximum)
 
 
+def controller_precheck_holds_turn(base, plan, now):
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, OverflowError, AttributeError, sqlite3.Error):
+        jobs = controller_precheck_jobs(base)
+        history = verified_controller_prechecks(base, plan, now, jobs, check_baseline=False)
+        approved = controller_approved_requests(base, now)
+        if any(job['state'] in ('admin', 'reconcile') for job in jobs):
+            return bool(history or approved or any(job['state'] == 'reconcile' for job in jobs))
+        return bool(approved - {request['operation_id'] for _, _, request in history})
+    return True
+
+
+def controller_precheck_needs_reconciliation(base, plan, now):
+    try:
+        jobs = controller_precheck_jobs(base)
+        active = any(job['state'] in ('admin', 'reconcile') and not job.get('followup') for job in jobs)
+        history = verified_controller_prechecks(base, plan, now, jobs, check_baseline=active)
+        proven = {request['operation_id'] for _, _, request in history}
+        unusable = {r['operation_id'] for r in requests(base) if now >= r['expires_at'] - 5}
+        approved = controller_approved_requests(base, now)
+        return (any(job['state'] == 'reconcile' and not job.get('followup') for job in jobs)
+                or bool((approved & unusable) - proven))
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, AttributeError, sqlite3.Error):
+        return True
+
+
+def observe_controller_precheck(job, base, plan, now):
+    try:
+        need(job['state'] in ('admin', 'reconcile') and not job.get('resume_state')
+             and job['intent'] == digest(plan) and job['resources'] == plan_resources(base, plan), PRECHECK_UNPROVEN)
+        jobs = controller_precheck_jobs(base)
+        need(any(row['id'] == job['id'] for row in jobs), PRECHECK_UNPROVEN)
+        history = verified_controller_prechecks(base, plan, now, jobs)
+        issued = requests(base)
+        expired = {r['operation_id'] for r in issued if now >= r['expires_at']}
+        unusable = {r['operation_id'] for r in issued if now >= r['expires_at'] - 5}
+        approved = controller_approved_requests(base, now)
+        proven = {request['operation_id'] for _, _, request in history}
+        need((approved & unusable) <= proven, PRECHECK_UNPROVEN)
+        runs = queue_precheck_history(job['id'], history)
+        if job['state'] == 'admin' and not runs and approved <= proven:
+            reserved_at = next((event['at'] for event in reversed(job['events'])
+                                if event['state'] == 'admin'
+                                and event['reason'] == 'administrative_attempt_reserved'), None)
+            if (finite_time(reserved_at)
+                    and all(end['at'] <= reserved_at for _, end, _ in history)
+                    and all(row['state'] == 'expired' for row in jobs if 'precheck_runs' in row)):
+                refused = [r for r in issued if reserved_at <= r['issued_at'] <= now
+                           and authenticated_decline(base, r, now)]
+                if refused:
+                    expected = digest([plan, c.owner_identities(), plan['files'][0]['before'][0]])
+                    need(all(request_matches(plan, r, expected) for r in refused), PRECHECK_UNPROVEN)
+                    if history:
+                        precheck_units_absent(base)
+                    return 'cancelled', 'administrative_declined_without_effect'
+        if now < job['expires'] or len(expired) != len(issued):
+            if 'controller_attempt_expiry' in job:
+                return 'reconcile', 'administrative_attempt_unresolved'
+            return None
+        if history:
+            precheck_units_absent(base)
+        if runs:
+            job['precheck_closure_sha256'] = precheck_closure_digest(job, runs)
+            return 'expired', CONTROLLER_PRECHECK_CLOSED
+        need((job['state'] != 'reconcile' or history)
+             and all(end['at'] <= job['created'] for _, end, _ in history),
+             PRECHECK_UNPROVEN)
+        return 'expired', 'administrative_window_expired_without_effect'
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, AttributeError, sqlite3.Error,
+            subprocess.TimeoutExpired):
+        return 'reconcile', PRECHECK_UNPROVEN
+
+
 def observe_administrative_queue(job, now):
     base, plan = load(job['plan_id'])
+    if 'controller_attempt_expiry' in job:
+        return observe_controller_precheck(job, base, plan, now)
+    if 'controller_attempt_sha256' in job or ('precheck_runs' in job and os.path.lexists(base / 'attempt.json')):
+        try:
+            need(reservation_attempt_matches(job, read_attempt(base)), 'administrative_attempt_unresolved')
+        except (OSError, ValueError, KeyError, TypeError, OverflowError):
+            return 'reconcile', 'administrative_attempt_unresolved'
     state = outcome(base)
     if job.get('followup') == 'rollback':
         if state == 'rolled_back':
@@ -3837,6 +4424,8 @@ def observe_administrative_queue(job, now):
             return 'expired', 'rollback_expired_without_attempt'
         return None
     if state == 'applied':
+        if controller_successor(plan) and not applied_attempt_agrees(base, read_attempt(base)):
+            return 'reconcile', 'administrative_attempt_unresolved'
         matches = (matches_afterimage(plan) if 'operation' in plan or exceptional(plan) else
                    all(live(target(item['path'])) == item['after'] for item in plan['files']))
         if matches:
@@ -3846,6 +4435,8 @@ def observe_administrative_queue(job, now):
         return job.get('resume_state') or 'reconciled', 'administrative_rollback_confirmed'
     if state in ('uncertain', 'needs_person'):
         return 'reconcile', 'administrative_attempt_unresolved'
+    if controller_successor(plan):
+        return observe_controller_precheck(job, base, plan, now)
     if declined(base):
         return job.get('resume_state') or 'cancelled', 'administrative_declined_without_effect'
     if now >= job['expires'] and all(now >= r['expires_at'] for r in requests(base)):
@@ -4123,11 +4714,12 @@ def reserve_administrative(plan_id, credentials, *, already_locked=False):
         with deployment_queue() as queue:
             queue.refresh()
             if already_locked:
-                reserved = next((row for row in queue.active() if row['state'] == 'admin'
+                states = ('admin', 'reconcile') if controller_successor(plan) else ('admin',)
+                reserved = next((row for row in queue.active() if row['state'] in states and not row.get('followup')
                                  and row.get('plan_id') == plan_id and row['resources'] == resources), None)
                 if reserved is not None:
                     reply = queue.public(reserved)
-                    return (reserved if reply['position'] == 1 else None), reply
+                    return (reserved if reserved['state'] == 'admin' and reply['position'] == 1 else None), reply
             if credentials is None:
                 retryable = outcome(base) is None and not declined(base)
                 job = queue.legacy('admin', digest(plan), resources, retry_without_effect=retryable)
@@ -4146,6 +4738,11 @@ def reserve_administrative(plan_id, credentials, *, already_locked=False):
             queue.claim(job)
             queue.update(job, 'admin', 'administrative_attempt_reserved', plan_id=plan_id,
                          resume_state='claimed' if attached else None)
+            if controller_successor(plan):
+                queue.refresh()
+                job = queue.lookup('id', job['id'])
+                if job['state'] != 'admin':
+                    return None, queue.public(job)
             return job, queue.public(job)
 
 
@@ -4177,7 +4774,10 @@ def require_administrative_turn(base, plan):
     if exceptional(plan) or 'operation' in plan or (paths & authorizer_targets() and queue_installed):
         job, reply = reserve_administrative(base.name, None, already_locked=True)
         if job is None:
+            need(not controller_successor(plan) or reply.get('plan_id') != base.name
+                 or reply['state'] != 'reconcile', PRECHECK_UNPROVEN)
             raise QueueBlocked(reply)
+        return job
 
 
 def queued_run(plan_id, explicit=False):
@@ -4201,15 +4801,29 @@ def queued_run(plan_id, explicit=False):
         with exclusive(time.time() + 10), deployment_queue() as queue:
             current = queue.lookup('id', job['id'])
             reason = safe_queue_reason(error)
-            base, _ = load(plan_id)
+            base, plan = load(plan_id)
             no_attempt = not os.path.lexists(base / 'attempt.json')
-            no_request = not any(time.time() < r['expires_at'] for r in requests(base))
-            if current['state'] == 'admin' and no_attempt and no_request:
+            now = time.time()
+            no_request = not any(now < r['expires_at'] for r in requests(base))
+            successor = controller_successor(plan)
+            no_effect = no_attempt and not successor
+            may_release = not successor
+            if no_attempt and successor:
+                with contextlib.suppress(OSError, ValueError, KeyError, TypeError, OverflowError, sqlite3.Error,
+                                         subprocess.TimeoutExpired):
+                    history = verified_controller_prechecks(base, plan, now, controller_precheck_jobs(base))
+                    approved = controller_approved_requests(base, now)
+                    if history:
+                        precheck_units_absent(base)
+                    no_effect = approved <= {request['operation_id'] for _, _, request in history}
+                    may_release = no_effect and not history
+            if current['state'] == 'admin' and no_effect and no_request and may_release:
                 current.pop('plan_id')
                 current.pop('resume_state', None)
                 state = 'cancelled' if current['auth'] is None else 'claimed'
                 queue.update(current, state, 'administrative_request_never_opened')
-            queue.refuse(current, reason, 'not_started' if no_attempt else 'unknown')
+            if current['state'] != 'expired' or not current.get('precheck_closure_sha256'):
+                queue.refuse(current, reason, 'not_started' if no_effect else 'unknown')
             queue.refresh()
             reply = {**queue.public(queue.lookup('id', job['id'])), 'plan_id': plan_id}
         raise AdministrativeQueueRefused(reason, reply) from None
@@ -4227,6 +4841,9 @@ def queued_followup(command, plan_id, stage=None):
             need(outcome(base) != 'superseded', 'nothing_to_roll_back')
         queue = stack.enter_context(deployment_queue())
         queue.refresh()
+        if (command == 'rollback' and controller_successor(plan) and not os.path.lexists(base / 'attempt.json')
+                and controller_precheck_needs_reconciliation(base, plan, time.time())):
+            raise ValueError(PRECHECK_UNPROVEN)
         child_id = plan_id
         if stage is not None:
             record = release_record(plan)
@@ -4288,7 +4905,10 @@ def queued_followup(command, plan_id, stage=None):
 
 
 def run(plan_id):
-    decision = wait(request := ask(plan_id))
+    request = ask(plan_id)
+    decision = wait(request)
+    if decision == 'declined':
+        need(authenticated_decline(STATE / plan_id, request, time.time()), 'owner_response_invalid')
     return apply(plan_id, request) if decision == 'approved' else decision
 
 
@@ -4317,8 +4937,9 @@ def main(args):
     actions = {'finish-package': lambda p: queued_followup('finish', p, 'package'),
                'finish-panels': lambda p: queued_followup('finish', p, 'panels'),
                'prepare': prepare, 'run': queued_run, 'run-queued': lambda p: queued_run(p, True),
-               'queue': administrative_queue, 'status': status, 'rollback': lambda p: queued_followup('rollback', p),
-               'receipt': receipt, 'test': transport_test}
+               'queue': administrative_queue, 'status': administrative_status,
+               'rollback': lambda p: queued_followup('rollback', p),
+               'receipt': administrative_receipt, 'test': transport_test}
     need(len(args) == 2 and args[0] in actions, 'usage')
     print(actions[args[0]](args[1]))
 

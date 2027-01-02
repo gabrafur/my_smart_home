@@ -746,6 +746,61 @@ mantém conteúdo e titularidade, muda o modo de 0640 para 0440 e compara a
 política efetiva. O recibo registra o hash do controlador e a conferência da
 imagem final sem copiar o conteúdo da regra.
 
+### Conferência antes de pedir a troca
+
+Nas trocas do controlador pelo esquema 3, ao chegar a vez da reserva, uma
+sonda fixa inicia o Bash isolado sem privilégios. Ela usa as restrições da
+troca e exige uma resposta exata em até 15 segundos. Nenhum script do plano
+roda nessa etapa. A falha `controller_executor_probe_failed` interrompe o
+envio antes de registrar um pedido ou uma tentativa. Confira o serviço antes
+de retomar pelo mesmo ID. A retomada de um pedido registrado não repete a
+sonda. O controlador instalado conduz a troca. Na primeira atualização de
+uma versão sem a sonda, confira a unidade em bancada antes do envio.
+
+Após o aceite, a reserva e o diretório do plano registram cada chamada
+de `ready`. Uma chamada pode executar o `precheck` isolado várias vezes.
+A prova reúne os hashes de início, término e logs e os vínculos com o
+pedido, a reserva, o programa e o plano. A fila preserva um registro
+antes de iniciar a unidade.
+
+Se houver interrupção, consulte `status ID`, o recibo e a reserva original.
+Com aprovação vigente, só retome pela mesma reserva após conferir a prova,
+a imagem e a ausência de unidades em execução. A retomada preserva os
+resultados anteriores e confere de novo as condições que podem mudar.
+Uma cópia de retorno sem tentativa não justifica `rollback`. Se o prazo
+vencer entre a intenção e a tentativa, confira se a fila registrou o
+encerramento sem instalação. Uma interrupção sem prova de encerramento
+exige conciliação. Depois que
+vencerem a reserva e a decisão, a fila só encerra a pré-verificação sem
+tentativa se as provas estiverem completas e a base permanecer intacta.
+Uma correção elegível preserva o histórico e exige nova decisão.
+
+Se o prazo vencer antes de iniciar a unidade, o controlador guarda o
+encerramento sem execução. Uma recusa autenticada de um pedido novo
+pode liberar a reserva que ainda não começou. Os registros de chamadas
+anteriores permanecem no plano. Se um registro novo perder o vínculo com
+a reserva, `status` e `receipt` indicam `reconcile`. Um recibo antigo
+sem esses registros continua legível.
+
+Ao atualizar a partir de uma versão que permite pedidos simultâneos em
+alvos diferentes, combine uma janela exclusiva com os outros operadores.
+Confira a fila e os pedidos aprovados sem tentativa antes da reserva e de
+novo antes do envio. Adie a troca se houver outro pedido ativo. Mantenha
+a janela até confirmar o resultado pelo ID da troca.
+
+Com `reconcile` ou `precheck_closure_unproven`, preserve os registros do
+plano e da fila. Confira a unidade e compare os arquivos com a evidência
+original. Se faltarem registros, mantenha o bloqueio para recuperação
+administrativa com a prova original. Não recrie recibos, libere a reserva
+manualmente ou tente uma instalação diferente.
+
+Uma troca compatível pode prosseguir durante a vigência de uma decisão
+já consumida. O controlador confere o aceite autenticado, o vínculo com
+a versão que o consumiu e o resultado aplicado da tentativa exata.
+Quando a reserva guarda o hash da tentativa, ele precisa conferir.
+Se outra versão já sucedeu àquela, exige a prova da sucessão. Uma recusa só
+dispensa o pedido em aberto quando for autenticada.
+
 ### Unidades isoladas e chamadas negadas
 
 As fases isoladas do sucessor negam chamadas de rede com `SystemCallFilter`.
@@ -759,6 +814,7 @@ com esse prefixo, inclusive as criadas por `systemd-run`. O arquivo
 `50-denied-call-errno.conf` define `SystemCallErrorNumber=EPERM`. As chamadas
 continuam negadas e passam a devolver erro. A lista negada fica no controlador.
 Sem filtro, a opção não tem efeito.
+O filtro do executor também define `EPERM` para `socket` e `getpeername`.
 
 O arquivo fica em `/etc/systemd/system/raspberry-admin-approval-.service.d/`,
 `0644 root:root`, e exige `systemctl daemon-reload`. Entra por um plano próprio

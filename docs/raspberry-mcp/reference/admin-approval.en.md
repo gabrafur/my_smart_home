@@ -742,6 +742,60 @@ authorised path, preserves content and ownership, changes mode from 0640
 to 0440 and compares the effective policy. The receipt records the controller
 hash and afterimage check without copying the rule contents.
 
+### Checking the executor before requesting a replacement
+
+For schema 3 controller replacements, a fixed probe starts unprivileged
+Bash in the sandbox once the reservation gets its turn. It uses the same
+restrictions as the replacement and requires an exact response within 15
+seconds. No plan script runs at this point. A
+`controller_executor_probe_failed` error stops delivery before a request or
+attempt is recorded. Check the service before resuming with the same ID.
+Resuming a recorded request skips the probe. The installed controller runs
+the replacement. For the first upgrade from a version without this probe,
+verify the unit in a lab before submission.
+
+After approval the reservation and plan directory record each call to
+`ready`. One call may run the isolated `precheck` several times. Evidence
+covers start, end and log hashes and the links to the request, reservation,
+program and plan. The queue records a start before launching the unit.
+
+After an interruption, check `status ID`, the receipt and the original
+reservation. While approval remains valid, resume under that reservation
+only after checking the proof, the image and the absence of running units.
+Resuming preserves the earlier results and rechecks mutable conditions.
+A backup alone cannot justify `rollback` without an installation attempt.
+If time runs out between intent and attempt, check the queue for evidence
+of closure without installation. An interruption without that evidence
+requires reconciliation. Once the
+reservation and decision expire, the queue requires complete evidence and
+an intact baseline to close a precheck without an attempt. An eligible
+correction preserves the history and requires a new decision.
+
+If time runs out before the unit starts, the controller records closure
+without execution. An authenticated refusal of a new request can release
+a reservation that has not started. Prior runs remain on file. If a new
+record loses its link to the reservation, both `status` and `receipt`
+report `reconcile`. Older receipts without those records remain readable.
+
+When upgrading from a version that permits concurrent requests for
+different targets, agree on an exclusive window with the other operators.
+Check the queue and approved requests without attempts before reserving
+and again before submission. Defer the change if another request is
+active. Keep the window until the result is confirmed by its plan ID.
+
+For `reconcile` or `precheck_closure_unproven`, preserve plan and queue
+records. Check the unit and compare the files against original evidence.
+If records are missing, keep the hold for administrative recovery with
+original proof. Never recreate receipts, release the reservation manually
+or try a different installation.
+
+A compatible replacement can proceed during the lifetime of a spent
+decision. The controller verifies the authenticated approval, the binding
+to the version that used it and the applied result of the exact attempt.
+The attempt must match its recorded hash when the reservation includes one.
+If a later version superseded it, proof of succession is required. Only
+an authenticated refusal dismisses an outstanding request.
+
 ### Isolated units and denied calls
 
 The successor's isolated phases deny network calls with `SystemCallFilter`.
@@ -755,6 +809,7 @@ with that prefix, including those created by `systemd-run`. The file
 `50-denied-call-errno.conf` sets `SystemCallErrorNumber=EPERM`. The calls stay
 denied and now return an error. The denied list stays in the controller.
 Without a filter the setting has no effect.
+The executor filter also sets `EPERM` for `socket` and `getpeername`.
 
 The file lives in `/etc/systemd/system/raspberry-admin-approval-.service.d/`,
 `0644 root:root`, and needs `systemctl daemon-reload`. It enters through its
