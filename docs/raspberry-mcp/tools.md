@@ -92,6 +92,25 @@ IDs de threads, allowlists, revisões e políticas são específicos do servidor
 Não preencher enums autorizados com IDs inventados. Os objetos de argumentos
 rejeitam propriedades extras.
 
+## Comparar as ferramentas dos Dots e do Duet
+
+Em 02/01/2027 o conector de projetos e serviços do ChatGPT mostrava 77 nomes.
+Além dos 70 da captura abaixo, havia seis ferramentas do backlog e
+`collector_recovery`. O backlog é privado e recuperar o coletor é uma operação
+administrativa. Nenhuma das sete integra as 30 leituras do Duet.
+
+Para conferir outra captura, exporte só os nomes desse conector, sem o prefixo
+do aplicativo, em um vetor JSON de strings. Na raiz do repositório, execute
+
+```sh
+python3 -B scripts/raspberry-mcp/remote-edge/test_parity.py --dots-stdin < nomes.json
+```
+
+O teste recusa nomes novos, ausentes ou duplicados. Sem a opção, confere
+apenas as fontes do repositório. Para comparar o conteúdo, use os mesmos
+argumentos e confira origem, instante de observação, cobertura, erro de coleta
+e valores nos dois aplicativos. Veja o [conector remoto](remote-connector.md).
+
 ## Índice completo do catálogo capturado
 
 Os detalhes de tipos,limites e enums ficam no modelo de esquemas mencionado acima. Esta tabela lista todos os campos obrigatórios do catálogo local capturado,sem copiar identidades privadas para os exemplos.

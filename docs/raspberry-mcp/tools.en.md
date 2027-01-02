@@ -94,6 +94,25 @@ another installation, export `tools/list` again: thread IDs, allowlists,
 revisions and policies are server-specific. Do not fill authorized enums with
 invented IDs. The argument objects reject extra properties.
 
+## Compare the Dots and Duet tools
+
+On 2027-01-02 the ChatGPT projects and services connector listed 77 names.
+The 70 in the snapshot below were joined by six backlog tools and
+`collector_recovery`. The backlog is private and collector recovery is an
+administrative operation. All seven are outside the 30 Duet reads.
+
+To check another snapshot, export only this connector's tool names without
+the application prefix as a JSON array of strings. From the repository root run
+
+```sh
+python3 -B scripts/raspberry-mcp/remote-edge/test_parity.py --dots-stdin < names.json
+```
+
+The test rejects new, missing or duplicate names. Without the option it checks
+only repository sources. To compare responses, use identical arguments and
+check the source, observation time, coverage, collection error and values in
+both apps. See the [remote connector](remote-connector.en.md).
+
 ## Full index of the captured catalog
 
 Type, limit and enum details are in the schema template mentioned above. This table lists every required field of the captured local catalog, without copying private identities into the examples.

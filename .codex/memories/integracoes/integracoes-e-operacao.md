@@ -528,7 +528,7 @@ Assistant prevents overlapping runs of the same entity.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"82dd853a5ce55a2ac892f388d52e5777342e7e1f4fc5df854058f4000ac8373d"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"0529412bfa57606dca8a0eef64c32b8ed1ee165a83bb980fde4037d5298b848c"}]} -->
+<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2027-01-02","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"82dd853a5ce55a2ac892f388d52e5777342e7e1f4fc5df854058f4000ac8373d"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"3e11271aadec885310115ffc0453dd293f8660872ef8eae41f9eccba7b51b80f"}]} -->
 ## Claude Duet reads the same diagnostics as the Dots
 
 The ChatGPT Dots (Eva) and Claude reach the same MCP socket and server. Only the
@@ -539,6 +539,8 @@ decision for every Dots tool. Each layer must wait longer than the one behind it
 otherwise a slow source becomes a generic 504 and closes the session. A full page
 of `ha_states_read` can exceed 256 KiB because the answer carries a text copy and
 a structured copy.
+
+The documentation snapshot can lag behind the active catalog. Use test_parity.py --dots-stdin with just the current connector tool names to check for additions or omissions. Compare results from both clients at the same observation time separately.
 
 <!-- /memory-record -->
 
@@ -934,10 +936,12 @@ O escalonador do cartão SD é mq-deadline, que atende RT e best-effort antes da
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots-pt-br","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"82dd853a5ce55a2ac892f388d52e5777342e7e1f4fc5df854058f4000ac8373d"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"0529412bfa57606dca8a0eef64c32b8ed1ee165a83bb980fde4037d5298b848c"}]} -->
+<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots-pt-br","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2027-01-02","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"82dd853a5ce55a2ac892f388d52e5777342e7e1f4fc5df854058f4000ac8373d"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"3e11271aadec885310115ffc0453dd293f8660872ef8eae41f9eccba7b51b80f"}]} -->
 ## O Claude Duet lê os mesmos diagnósticos dos Dots
 
 O ChatGPT Dots (Eva) e o Claude chegam ao mesmo socket e ao mesmo servidor MCP. Só mudam as listas de permissão: `DIAGNOSTIC_TOOLS` no edge (por identidade) e no gateway (uma chave restrita única). Uma ferramenta liberada só de um lado deixa o outro assistente sem o motivo da falha. `test_parity.py` exige uma decisão para cada ferramenta dos Dots. Cada camada precisa esperar mais que a de trás; senão uma fonte lenta vira um 504 genérico e fecha a sessão. Uma página cheia de `ha_states_read` pode passar de 256 KiB, porque a resposta leva uma cópia em texto e outra estruturada.
+
+A captura da documentação pode estar defasada. Use test_parity.py --dots-stdin só com os nomes atuais do conector para conferir inclusões ou ausências. Compare separadamente os resultados dos dois clientes no mesmo instante de observação.
 
 <!-- /memory-record -->
 
