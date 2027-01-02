@@ -29,6 +29,56 @@ const requestAlexaMediaUpdate = path.join(scriptsDir, "request-host-alexa-media-
 const readAlexaMediaUpdate = path.join(scriptsDir, "read-host-alexa-media-update-result.sh");
 const processAlexaMediaUpdate = path.join(scriptsDir, "process-alexa-media-update-request.sh");
 
+function imageGitFixture(directory) {
+  const root = path.join(directory, "repo");
+  const remote = path.join(directory, "remote.git");
+  const scripts = path.join(root, "scripts");
+  const log = path.join(root, ".git-backup.log");
+  const meminfo = path.join(directory, "meminfo");
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    !/^(GIT_|SSH_|DAILY_|BASH_ENV$|ENV$)/.test(name)));
+  Object.assign(env, {
+    GIT_ALLOW_PROTOCOL: "file",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_TERMINAL_PROMPT: "0",
+    DAILY_UPDATE_MEMINFO: meminfo,
+    DAILY_UPDATE_READINESS_SCRIPT: path.join(directory, "readiness-report.mjs"),
+    DOCKER_UPDATE_SCRIPT: path.join(scripts, "docker-auto-update.mjs"),
+  });
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd: root, env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.mkdirSync(path.join(root, "demo", "stack"), { recursive: true });
+  fs.writeFileSync(meminfo, "MemAvailable: 4194304 kB\n");
+  fs.writeFileSync(env.DOCKER_UPDATE_SCRIPT, "// Fixture entry point handled by mock-node.\n");
+  fs.writeFileSync(path.join(root, ".gitignore"), "/.git-backup.*\n");
+  for (const file of ["docker-compose.yml", "demo/stack/compose.yml"]) {
+    fs.writeFileSync(path.join(root, file), "services: {}\n");
+  }
+  fs.copyFileSync(path.join(scriptsDir, "git-backup.sh"), path.join(scripts, "git-backup.sh"));
+  fs.writeFileSync(path.join(scripts, "security-scan.sh"), '#!/bin/sh\n[ "${SCAN_MODE:-}" != failed ]\n');
+  fs.writeFileSync(path.join(scripts, "git-publication-evidence.py"), "pass\n");
+  fs.writeFileSync(path.join(scripts, "run-resource-safe.sh"), `#!/bin/sh
+case "${"$"}{GUARD_MODE:-}" in
+  pending) echo 'resource-safe: refusing validation; full validation requires an isolated PC or CI'; exit 1 ;;
+  unavailable) exit 127 ;;
+esac
+`, { mode: 0o755 });
+  git("init", "--template=", "--initial-branch=main", ".");
+  git("init", "--template=", "--initial-branch=main", "--bare", remote);
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  git("add", ".");
+  git("commit", "-m", "fixture");
+  git("remote", "add", "origin", remote);
+  git("push", "origin", "main");
+  return { root, remote, log, env, git };
+}
+
 test("Node-RED requests are coalesced and expose the final host result", () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "daily-update-request-test-"));
   const triggerDir = path.join(fixture, "trigger");
@@ -476,7 +526,8 @@ test("each host stage invokes only its own updater", () => {
   const sudo = path.join(fixture, "sudo");
   const helper = path.join(fixture, "dietpi-helper");
   const node = path.join(fixture, "node");
-  const dockerUpdater = path.join(fixture, "docker-auto-update.mjs");
+  const imageGit = imageGitFixture(fixture);
+  const dockerUpdater = imageGit.env.DOCKER_UPDATE_SCRIPT;
   const codexUpdater = path.join(fixture, "update-codex-cli.sh");
   const offsiteBackup = path.join(fixture, "offsite-backup.mjs");
   const evaHelper = path.join(fixture, "eva-exposure-helper");
@@ -496,17 +547,17 @@ test("each host stage invokes only its own updater", () => {
   fs.writeFileSync(helper, `#!/bin/sh\nprintf 'dietpi\\n' >> "${calls}"\n`);
   fs.writeFileSync(node, `#!/bin/sh
 printf '%s\\n' "$*" >> "${calls}"
+if [ "$1" = "$DAILY_UPDATE_READINESS_SCRIPT" ]; then echo readiness=ok; exit 0; fi
 case "$2" in
   home-assistant-core) echo 'image_homeassistant=current' >&3 ;;
-  containers) echo 'image_portainer=converged image_mosquitto=current image_matter_server=current image_appdaemon=held image_nodered=held image_zigbee2mqtt=current' >&3 ;;
+  containers) echo '[now] run: bash scripts/git-backup.sh'; bash "$(dirname -- "$1")/git-backup.sh" || exit $?; echo 'image_portainer=converged image_mosquitto=current image_matter_server=current image_appdaemon=held image_nodered=held image_zigbee2mqtt=current' >&3 ;;
 esac
 `);
   fs.writeFileSync(codexUpdater, `#!/bin/sh\nprintf 'codex-cli\\n' >> "${calls}"\necho 'codex-cli-update status=success action=current from=1.0.0 to=1.0.0'\n`);
-  fs.writeFileSync(dockerUpdater, "fixture\n");
   fs.writeFileSync(offsiteBackup, "fixture\n");
   for (const file of [sudo, helper, node, codexUpdater]) fs.chmodSync(file, 0o755);
   const env = {
-    ...process.env,
+    ...imageGit.env,
     DAILY_UPDATE_SUDO_BIN: sudo,
     DIETPI_UPDATE_HELPER: helper,
     DAILY_UPDATE_NODE_BIN: node,
@@ -683,9 +734,13 @@ test("image stage result names the static refusal code that stopped it", () => {
     "if [ -n \"$FIXTURE_COVERAGE\" ]; then echo 'Error: Service appdaemon has no readiness probe or healthcheck; update blocked before recreation' >&2; exit 1; fi; echo 'opaque failure' >&2; exit 2 ;;\n" +
     "esac\n");
   fs.chmodSync(node, 0o755);
-  const run = (stage) => spawnSync(runScript, [stage], {
+  const meminfo = path.join(fixture, "meminfo");
+  fs.writeFileSync(meminfo, "MemAvailable: 4194304 kB\n");
+  const run = (stage, extra = {}) => spawnSync(runScript, [stage], {
     encoding: "utf8",
-    env: {...process.env, DAILY_UPDATE_NODE_BIN: node, DOCKER_UPDATE_SCRIPT: "fixture", DAILY_UPDATE_DETAIL_FILE: detail},
+    env: {...process.env, DAILY_UPDATE_NODE_BIN: node,
+      DOCKER_UPDATE_SCRIPT: path.join(fixture, "fixture"), DAILY_UPDATE_DETAIL_FILE: detail,
+      DAILY_UPDATE_MEMINFO: meminfo, ...extra},
   });
   const core = run("home-assistant-core");
   assert.equal(core.status, 1);
@@ -694,16 +749,10 @@ test("image stage result names the static refusal code that stopped it", () => {
     "stage=home-assistant-core stage_exit=1 reason=unsupported_icloud_core_version readiness=unknown mode=production");
   assert.equal(run("containers").status, 2);
   assert.equal(fs.readFileSync(detail, "utf8").trim(), "stage=containers stage_exit=2 reason=unclassified readiness=unknown mode=production");
-  const policy = spawnSync(runScript, ["containers"], {
-    encoding: "utf8",
-    env: {...process.env, DAILY_UPDATE_NODE_BIN: node, DOCKER_UPDATE_SCRIPT: "fixture", DAILY_UPDATE_DETAIL_FILE: detail, FIXTURE_POLICY: "1"},
-  });
+  const policy = run("containers", {FIXTURE_POLICY: "1"});
   assert.equal(policy.status, 1);
   assert.equal(fs.readFileSync(detail, "utf8").trim(), "stage=containers stage_exit=1 reason=nodered_policy_tab_missing readiness=unknown mode=production");
-  const coverage = spawnSync(runScript, ["containers"], {
-    encoding: "utf8",
-    env: {...process.env, DAILY_UPDATE_NODE_BIN: node, DOCKER_UPDATE_SCRIPT: "fixture", DAILY_UPDATE_DETAIL_FILE: detail, FIXTURE_COVERAGE: "1"},
-  });
+  const coverage = run("containers", {FIXTURE_COVERAGE: "1"});
   assert.equal(coverage.status, 1);
   assert.equal(fs.readFileSync(detail, "utf8").trim(), "stage=containers stage_exit=1 reason=readiness_coverage_missing readiness=unknown mode=production");
   fs.rmSync(fixture, { recursive: true, force: true });
@@ -716,18 +765,19 @@ test("heavy stages wait for memory and the DietPi stage reports restarted contai
   const calls = path.join(fixture, "calls");
   const sudo = path.join(fixture, "sudo");
   const helper = path.join(fixture, "helper");
+  const imageGit = imageGitFixture(fixture);
   const node = path.join(fixture, "node");
   const docker = path.join(fixture, "docker");
   const starts = path.join(fixture, "starts");
   fs.writeFileSync(sudo, "#!/bin/sh\n[ \"$1\" = \"-n\" ] && shift\n\"$@\"\n");
   // The helper "restarts" one of two containers, as an engine upgrade without live-restore would.
   fs.writeFileSync(helper, `#!/bin/sh\nprintf 'dietpi\\n' >> "${calls}"\nprintf 'a 2026-11-17T01:00:00Z\\nb 2026-11-17T04:04:07Z\\n' > "${starts}"\n`);
-  fs.writeFileSync(node, `#!/bin/sh\ncase "$1" in *readiness*) echo 'readiness=degraded:zigbee2mqtt' ;; *) printf 'node %s\\n' "$2" >> "${calls}"; echo 'image_portainer=converged image_mosquitto=current image_matter_server=current image_appdaemon=held image_nodered=held image_zigbee2mqtt=current' >&3 ;; esac\n`);
+  fs.writeFileSync(node, `#!/bin/sh\ncase "$1" in *readiness*) printf '%s\\n' "${"$"}{READINESS:-readiness=degraded:zigbee2mqtt}" ;; *) printf 'node %s\\n' "$2" >> "${calls}"; echo '[now] run: bash scripts/git-backup.sh'; bash "$(dirname -- "$1")/git-backup.sh" || exit $?; echo 'image_portainer=converged image_mosquitto=current image_matter_server=current image_appdaemon=held image_nodered=held image_zigbee2mqtt=current' >&3 ;; esac\n`);
   fs.writeFileSync(docker, `#!/bin/sh\ncase "$1" in ps) printf 'a\\nb\\n' ;; inspect) cat "${starts}" ;; esac\n`);
   fs.writeFileSync(starts, "a 2026-11-17T01:00:00Z\nb 2026-11-17T01:00:00Z\n");
   for (const file of [sudo, helper, node, docker]) fs.chmodSync(file, 0o755);
-  const env = {...process.env, DAILY_UPDATE_SUDO_BIN: sudo, DIETPI_UPDATE_HELPER: helper, DAILY_UPDATE_NODE_BIN: node,
-    DOCKER_UPDATE_SCRIPT: "fixture", DAILY_UPDATE_DOCKER_BIN: docker, DAILY_UPDATE_MEMINFO: meminfo,
+  const env = {...imageGit.env, DAILY_UPDATE_SUDO_BIN: sudo, DIETPI_UPDATE_HELPER: helper, DAILY_UPDATE_NODE_BIN: node,
+    DAILY_UPDATE_DOCKER_BIN: docker, DAILY_UPDATE_MEMINFO: meminfo,
     DIETPI_UPDATE_STATUS_FILE: path.join(fixture, "missing"), DAILY_UPDATE_DETAIL_FILE: detail};
   fs.writeFileSync(meminfo, "MemTotal: 8000000 kB\nMemAvailable: 1048576 kB\n");
   for (const stage of ["dietpi", "home-assistant-core", "containers"]) {
@@ -762,6 +812,7 @@ done
   assert.match(fs.readFileSync(detail, "utf8"), /^stage=dietpi stage_exit=0 failure_stage=unknown containers_restarted=1 readiness=degraded:zigbee2mqtt pkg_dropbear=held pkg_dropbear_bin=changed_held pkg_bluez=changed pkg_libtomcrypt1=unchanged pkg_docker_ce=[a-z_]+ pkg_docker_ce_cli=[a-z_]+ pkg_docker_ce_rootless_extras=[a-z_]+ pkg_containerd_io=[a-z_]+ pkg_docker_compose_plugin=[a-z_]+ pkg_docker_buildx_plugin=[a-z_]+ pkg_docker_model_plugin=[a-z_]+ mode=production$/m);
   const envelope="host-update stage=dietpi status=success request_id=20261218T040000Z-1234567 started_at=2026-12-18T04:00:00Z finished_at=2026-12-18T04:05:00Z ";
   assert.ok((envelope+fs.readFileSync(detail,"utf8").trim()).length<=700);
+  env.READINESS = "readiness=ok";
   assert.equal(spawnSync(runScript, ["containers"], {encoding: "utf8", env}).status, 0);
   assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), ["dietpi", "node containers"]);
   assert.match(fs.readFileSync(detail,"utf8"),/image_nodered=held/);
@@ -771,6 +822,224 @@ done
     assert.match(fs.readFileSync(detail,"utf8"),/reason=image_receipt_invalid/);
   }
   fs.rmSync(fixture, { recursive: true, force: true });
+});
+
+const coreStage = "home-assistant-core";
+const coreConverged = "image_homeassistant=converged\n";
+const containersConverged = "image_portainer=current image_mosquitto=current image_matter_server=current image_appdaemon=held image_nodered=held image_zigbee2mqtt=converged\n";
+const coreCurrent = coreConverged.replace("converged", "current");
+const containersCurrent = containersConverged.replace("converged", "current");
+
+function imageStageFixture(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "image-stage-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const repo = imageGitFixture(directory);
+  const node = path.join(directory, "mock-node");
+  const receipt = path.join(directory, "receipt");
+  const readinessOutput = path.join(directory, "readiness-output");
+  const trigger = path.join(directory, "trigger");
+  fs.mkdirSync(trigger);
+  fs.writeFileSync(node, `#!/bin/sh
+if [ "$1" = "$DAILY_UPDATE_READINESS_SCRIPT" ]; then
+  cat "$READINESS_OUTPUT"
+  exit "$READINESS_STATUS"
+fi
+cat "$RECEIPT" >&3
+if grep -aq '=converged' "$RECEIPT"; then
+  echo '[fixture] run: bash scripts/git-backup.sh'
+  case "$BACKUP_PROOF" in
+    missing) ;;
+    wrong_request) GIT_BACKUP_REQUEST_ID=20000101T000000Z-1 bash "$REPO/scripts/git-backup.sh" || exit $? ;;
+    *)
+      backup_status=0
+      bash "$REPO/scripts/git-backup.sh" || backup_status=$?
+      case "$backup_status" in
+        0) ;;
+        75) echo publication=deferred >&3 ;;
+        *) exit "$backup_status" ;;
+      esac ;;
+  esac
+  case "$BACKUP_PROOF" in
+    removed) rm -- "$LOG" ;;
+    truncated) truncate -s -1 -- "$LOG" ;;
+    rotated) mv -- "$LOG" "$LOG.old"; cp -- "$LOG.old" "$LOG" ;;
+  esac
+  if [ -n "$COMPOSE_DRIFT" ]; then echo '# drift after Git' >> "$REPO/$COMPOSE_DRIFT"; fi
+fi
+if [ "$CLEANUP" = failed ]; then
+  echo 'run: bash scripts/storage-maintenance.sh --apply --min-age 24'
+  echo 'Error: Command failed: bash scripts/storage-maintenance.sh --apply --min-age 24' >&2
+  exit 1
+fi
+`, { mode: 0o755 });
+
+  const run = (stage, body, { worker = false, locked = false, readiness = "readiness=ok\n",
+    readinessStatus = 0, ...extra } = {}) => {
+    fs.writeFileSync(receipt, body);
+    fs.writeFileSync(readinessOutput, readiness);
+    const detail = path.join(trigger, stage + "-detail");
+    fs.rmSync(detail, { force: true });
+    const file = worker ? processStageScript : runScript;
+    if (worker) fs.writeFileSync(path.join(trigger, stage + "-requested"), "20000101T040700Z-1\n");
+    const result = spawnSync(locked ? "flock" : file, locked ?
+      ["-n", path.join(repo.root, ".git-backup.lock"), file, stage] : [stage], {
+      cwd: directory, encoding: "utf8",
+      env: { ...repo.env, DAILY_UPDATE_NODE_BIN: node, DAILY_UPDATE_DETAIL_FILE: detail,
+        DAILY_UPDATE_TRIGGER_DIR: trigger, HOST_UPDATE_STAGE_SCRIPT: runScript,
+        REPO: repo.root, LOG: repo.log, RECEIPT: receipt, READINESS_OUTPUT: readinessOutput,
+        READINESS_STATUS: String(readinessStatus), BACKUP_PROOF: "", COMPOSE_DRIFT: "",
+        GUARD_MODE: "", SCAN_MODE: "", CLEANUP: "", ...extra },
+    });
+    assert.ifError(result.error);
+    const terminal = worker ? fs.readFileSync(path.join(trigger, stage + "-result"), "utf8") : "";
+    const line = fs.readFileSync(detail, "utf8");
+    return { status: result.status, line, terminal, stdout: result.stdout };
+  };
+  return { ...repo, run };
+}
+
+test("nightly image receipts distinguish deferred publication from failed maintenance", (t) => {
+  const { root, git, run } = imageStageFixture(t);
+  const deferred = "publication=deferred\n";
+  const published = git("rev-parse", "origin/main");
+  for (const [stage, body] of [[coreStage, coreConverged], ["containers", containersConverged]]) {
+    fs.appendFileSync(path.join(root, "docker-compose.yml"), "# new image\n");
+    const pending = run(stage, body, { GUARD_MODE: "pending" });
+    assert.equal(pending.status, 0, pending.line);
+    assert.match(pending.line, /publication=deferred mode=production/);
+    assert.match(pending.stdout, /^git-backup-publication=pending$/m);
+    assert.notEqual(git("rev-parse", "HEAD"), published);
+    assert.equal(git("rev-parse", "origin/main"), published);
+    for (const invalid of [body.trimEnd(), body + deferred.trimEnd(), body + deferred + "\n",
+      body + "publication=defer\0red\n", body.replace("converged", "current") + deferred]) {
+      const { status, line } = run(stage, invalid, { GUARD_MODE: "pending" });
+      assert.equal(status, 70, line);
+      assert.match(line, /reason=image_receipt_invalid/);
+    }
+  }
+  for (const GUARD_MODE of ["pending", "unavailable"]) {
+    const failure = run("containers", containersConverged, { GUARD_MODE, CLEANUP: "failed" });
+    assert.notEqual(failure.status, 0);
+    assert.doesNotMatch(failure.line, /reason=validation_busy/);
+    assert.match(failure.line, /reason=storage_maintenance_failed/);
+  }
+});
+
+test("image worker and direct invocation refuse a skipped Git backup and an unavailable guard", (t) => {
+  const { root, log, run } = imageStageFixture(t);
+  fs.writeFileSync(log, "[old] backup deferred: isolated validation required reason=validation_busy\n");
+  fs.appendFileSync(path.join(root, "docker-compose.yml"), "# new core image\n");
+  for (const worker of [false, true]) {
+    for (const [options, reason] of [
+      [{ locked: true }, "git_backup_lock_busy"],
+      [{ GUARD_MODE: "unavailable" }, "git_validation_guard_unavailable"],
+    ]) {
+      for (const [stage, receipt] of [[coreStage, coreConverged], ["containers", containersCurrent]]) {
+        const { status, line, terminal } = run(stage, receipt, { worker, ...options });
+        assert.equal(status, 70, line);
+        assert.ok(line.includes("reason=" + reason + " "));
+        assert.doesNotMatch(line, /publication=deferred| image_/);
+        if (worker) assert.match(terminal, /status=failed .*exit_code=70/);
+      }
+    }
+  }
+});
+
+test("a current image stage verifies the Git result after a failed image publication", (t) => {
+  const { root, remote, git, run } = imageStageFixture(t);
+  const compose = path.join(root, "docker-compose.yml");
+  const demo = path.join(root, "demo/stack/compose.yml");
+  const original = git("rev-parse", "HEAD");
+  fs.appendFileSync(compose, "# core digest changed\n");
+  fs.appendFileSync(demo, "# demo digest changed\n");
+  const failed = run(coreStage, coreConverged, { SCAN_MODE: "failed" });
+  assert.equal(failed.status, 1, failed.line);
+  assert.match(failed.line, /reason=security_scan_failed/);
+  assert.equal(git("rev-parse", "HEAD"), original);
+
+  const refused = run(coreStage, coreCurrent, { SCAN_MODE: "failed" });
+  assert.equal(refused.status, 70, refused.line);
+  assert.match(refused.line, /reason=git_publication_unconfirmed/);
+  assert.deepEqual(git("diff", "--name-only").split("\n"), ["demo/stack/compose.yml", "docker-compose.yml"]);
+
+  const published = run(coreStage, coreCurrent);
+  assert.equal(published.status, 0, published.line);
+  assert.match(published.line, /image_homeassistant=current mode=production/);
+  const head = git("rev-parse", "HEAD");
+  assert.notEqual(head, original);
+  assert.equal(git("--git-dir=" + remote, "rev-parse", "refs/heads/main"), head);
+  assert.equal(git("diff", "HEAD", "--", "docker-compose.yml", "demo/stack/compose.yml"), "");
+});
+
+test("a current image stage rejects Compose changes left outside the backup commit", (t) => {
+  const { root, log, git, run } = imageStageFixture(t);
+  const scope = path.join(path.dirname(root), "scope");
+  for (const compose of ["docker-compose.yml", "demo/stack/compose.yml"]) {
+    fs.writeFileSync(scope, "defer " + compose + "\n");
+    fs.appendFileSync(path.join(root, compose), "# live Compose drift\n");
+    const result = run("containers", containersCurrent, { GIT_BACKUP_SCOPE_FILE: scope });
+    assert.equal(result.status, 70, result.line);
+    assert.match(result.line, /reason=git_publication_unconfirmed/);
+    assert.match(fs.readFileSync(log, "utf8"), /backup finished: no changes\n$/);
+    git("restore", "--", compose);
+  }
+});
+
+test("Containers with current images retains a proven pending Core publication", (t) => {
+  const { root, remote, git, run } = imageStageFixture(t);
+  const published = git("--git-dir=" + remote, "rev-parse", "main");
+  fs.appendFileSync(path.join(root, "docker-compose.yml"), "# new core image\n");
+  const core = run(coreStage, coreConverged, { worker: true, GUARD_MODE: "pending" });
+  assert.equal(core.status, 0, core.line);
+  assert.match(core.terminal, /status=success .*image_homeassistant=converged publication=deferred mode=production/);
+  const saved = git("rev-parse", "HEAD");
+
+  const containers = run("containers", containersCurrent, { worker: true, GUARD_MODE: "pending" });
+  assert.equal(containers.status, 0, containers.line);
+  assert.match(containers.terminal, /status=success .*image_zigbee2mqtt=current publication=deferred mode=production/);
+  assert.equal(git("rev-parse", "HEAD"), saved);
+  assert.equal(git("--git-dir=" + remote, "rev-parse", "main"), published);
+  assert.notEqual(saved, published);
+});
+
+test("image stage rejects Git proof loss, a receipt for another invocation, and Compose drift", (t) => {
+  const { root, log, git, run } = imageStageFixture(t);
+  for (const BACKUP_PROOF of ["missing", "removed", "truncated", "rotated", "wrong_request"]) {
+    fs.writeFileSync(log, "[old] backup finished: no changes\n");
+    fs.appendFileSync(path.join(root, "docker-compose.yml"), "# pending digest\n");
+    const result = run(coreStage, coreConverged, { BACKUP_PROOF, GUARD_MODE: "pending" });
+    assert.equal(result.status, 70, result.line);
+    assert.match(result.line, /reason=git_publication_unconfirmed/);
+  }
+  for (const COMPOSE_DRIFT of ["docker-compose.yml", "demo/stack/compose.yml"]) {
+    const result = run("containers", containersConverged, { COMPOSE_DRIFT });
+    assert.equal(result.status, 70, result.line);
+    assert.match(result.line, /reason=git_publication_unconfirmed/);
+    git("restore", "--", COMPOSE_DRIFT);
+  }
+});
+
+test("readiness must exit zero and return one exact line before an image stage can succeed", (t) => {
+  const { log, run } = imageStageFixture(t);
+  for (const [readiness, readinessStatus, diagnostic] of [
+    ["readiness=ok\n", 1, "unknown"],
+    ["readiness=ok\nother\n", 0, "unknown"],
+    ["readiness=ok\n\n", 0, "unknown"],
+    ["readiness=ok\r\n", 0, "unknown"],
+    ["readiness=ok!\n", 0, "unknown"],
+    ["readiness=ok\0\n", 0, "unknown"],
+    ["readiness=ok", 0, "unknown"],
+    ["readiness=degraded:zigbee2mqtt\n", 0, "degraded:zigbee2mqtt"],
+  ]) {
+    for (const [stage, body] of [[coreStage, coreCurrent], ["containers", containersCurrent]]) {
+      const result = run(stage, body, { readiness, readinessStatus, worker: stage === "containers" });
+      assert.equal(result.status, 70, result.line);
+      assert.ok(result.line.includes("reason=maintenance_return_unconfirmed readiness=" + diagnostic + " "));
+      assert.doesNotMatch(result.line, / image_/);
+      if (stage === "containers") assert.match(result.terminal, /status=failed .*exit_code=70/);
+      assert.equal(fs.existsSync(log), false, "a current stage with invalid readiness must not invoke Git");
+    }
+  }
 });
 
 test("Codex CLI updater resolves an exact version and skips an already current install", () => {

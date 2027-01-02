@@ -46,8 +46,10 @@ write_detail() {
   esac
   temporary="${detail_file}.$$"
   umask 077
-  printf '%s\n' "$1" > "$temporary"
-  mv "$temporary" "$detail_file"
+  printf '%s\n' "$1" > "$temporary" && mv -T -- "$temporary" "$detail_file" || {
+    rm -f -- "$temporary"
+    return 1
+  }
 }
 
 # Heavy stages wait (exit 75: the request is kept and retried next minute) while the
@@ -114,14 +116,142 @@ run_images() {
   fi
 }
 
-# Report (never act) whether HA, MQTT, Node-RED and Zigbee are ready after a stage
-# that stops or recreates services. Prints one static field for the detail line.
-readiness_field() {
-  local value
-  value=$("$node_bin" "$readiness_script" 2>/dev/null | sed -n '1p' | tr -cd 'a-z0-9_=:,') || value=""
-  case "$value" in readiness=ok|readiness=degraded:*) ;; *) value=readiness=unknown ;; esac
-  printf '%s' "$value"
+backup_log_state() {
+  if [ ! -e "$backup_log" ] && [ ! -L "$backup_log" ]; then
+    printf '%s\n' 'absent 0'
+  elif [ -f "$backup_log" ] && [ ! -L "$backup_log" ]; then
+    stat -c '%d:%i %y %z %s' -- "$backup_log" 2>/dev/null
+  else
+    return 1
+  fi
 }
+
+# The active backup only tags the local-save receipt with the request ID.
+# For all outcomes, require a single invocation in the captured log window.
+image_backup_outcome() {
+  local offset count boundary=false
+  [ -n "$backup_before" ] && [ -n "$backup_after" ] && [ "$backup_after" != 'absent 0' ] || return 1
+  [ "$backup_before" = 'absent 0' ] ||
+    [ "${backup_before%% *}" = "${backup_after%% *}" ] || return 1
+  offset=${backup_before##* }
+  count=$((${backup_after##* } - offset))
+  [ "$count" -gt 0 ] || return 1
+  if [ "$offset" -gt 0 ]; then
+    offset=$((offset - 1))
+    count=$((count + 1))
+    boundary=true
+  fi
+  dd if="$backup_log" of="$image_tmp/backup-log" iflag=skip_bytes,count_bytes \
+    skip="$offset" count="$count" 2>/dev/null || return 1
+  [ "$(backup_log_state)" = "$backup_after" ] || return 1
+  LC_ALL=C awk -v count="$count" -v boundary="$boundary" -v request="$backup_request" '
+    { bytes += length($0) + 1 }
+    NR == 1 && boundary == "true" { if ($0 != "") invalid=1; next }
+    !sub(/^\[[^]]+\] /, "") { next }
+    /^backup started$/ { if (starts++ || outcome != "") invalid=1; next }
+    /^backup (failed|stopped|aborted):/ { invalid=1; next }
+    /^backup skipped: another git backup is already running$/ { finish("locked", 0); next }
+    /^backup deferred: validation guard unavailable reason=validation_busy$/ { finish("guard_failed", 1); next }
+    /^backup deferred: canonical validation resources are busy reason=validation_busy$/ { finish("validation_busy", 1); next }
+    /^backup deferred: isolated validation required reason=validation_busy$/ {
+      if (starts != 1 || external++ || outcome != "") invalid=1
+      next
+    }
+    /^backup deferral receipt:/ {
+      if (!external || receipt++ || outcome != "" ||
+          $0 != "backup deferral receipt: cause=external_validation_required request_id=" request) invalid=1
+      next
+    }
+    /^backup finished: saved locally publication=pending commits=[1-9][0-9]* head=[0-9a-f]+$/ {
+      if (external != 1 || receipt != 1 || push) invalid=1
+      finish("pending " substr($NF, 6) " " substr($(NF-1), 9), 1)
+      next
+    }
+    /^backup validation receipt: stage=git_push / {
+      if (outcome != "" || starts != 1 || push++) invalid=1
+      push_ok=($0 == "backup validation receipt: stage=git_push exit_code=0")
+      next
+    }
+    /^backup finished: no changes$/ {
+      if (external || push) invalid=1
+      finish("published", 1)
+      next
+    }
+    /^backup finished: pushed [0-9a-f]+$/ {
+      if (external || !push_ok) invalid=1
+      finish("pushed " $NF, 1)
+      next
+    }
+    /^backup finished:/ { invalid=1 }
+    function finish(value, expected_starts) {
+      if (outcome != "" || starts != expected_starts) invalid=1
+      outcome=value
+    }
+    END {
+      if (bytes != count || invalid || outcome == "") exit 1
+      print outcome
+    }' "$image_tmp/backup-log"
+}
+
+image_git() (
+  unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  GIT_ALLOW_PROTOCOL= GIT_NO_LAZY_FETCH=1 GIT_LITERAL_PATHSPECS=1 \
+    git --no-optional-locks --no-replace-objects -C "$image_repo" "$@" 2>/dev/null
+)
+
+verify_image_revision() {
+  local head upstream path entry blob
+  [ "${GIT_BACKUP_REMOTE:-origin}:${GIT_BACKUP_BRANCH:-main}" = origin:main ] &&
+    [ "$(image_git rev-parse --show-toplevel)" = "$image_repo" ] &&
+    [ "$(image_git symbolic-ref -q HEAD)" = refs/heads/main ] || return 1
+  head=$(image_git rev-parse --verify 'refs/heads/main^{commit}') &&
+    upstream=$(image_git rev-parse --verify 'refs/remotes/origin/main^{commit}') || return 1
+  case "$1" in
+    published|pending\ *)
+      # These outcomes end after fetch, so the tracking ref must match what
+      # the backup fetched. A push instead advances the tracking ref itself.
+      [ "$(image_git rev-parse --verify 'FETCH_HEAD^{commit}')" = "$upstream" ] || return 1
+      ;;
+  esac
+  case "$1" in
+    published) [ "$head" = "$upstream" ] || return 1 ;;
+    pushed\ *)
+      [ "$head" = "$upstream" ] && [ "$(image_git rev-parse --short "$head")" = "${1#pushed }" ] || return 1
+      ;;
+    pending\ *)
+      [ "$head" != "$upstream" ] && image_git merge-base --is-ancestor "$upstream" "$head" &&
+        [ "$1" = "pending $(image_git rev-parse --short "$head") $(image_git rev-list --count "$upstream..$head")" ] || return 1
+      ;;
+    *) return 1 ;;
+  esac
+  for path in docker-compose.yml demo/stack/compose.yml; do
+    [ -f "$image_repo/$path" ] && [ ! -L "$image_repo/$path" ] || return 1
+    entry=$(image_git ls-tree "$head" -- "$path") || return 1
+    blob=$(image_git hash-object --no-filters -- "$image_repo/$path") || return 1
+    # ls-tree separates the blob ID and the path with a tab.
+    case "$entry" in
+      "100644 blob $blob	$path"|"100755 blob $blob	$path") ;;
+      *) return 1 ;;
+    esac
+  done
+  [ "$(image_git rev-parse --verify refs/heads/main)" = "$head" ] &&
+    [ "$(image_git rev-parse --verify refs/remotes/origin/main)" = "$upstream" ] &&
+    [ "$(backup_log_state)" = "$backup_after" ]
+}
+
+# Preserve the status and the exact stdout, including one terminating LF.
+readiness_field() (
+  output=$(mktemp) || { printf '%s' readiness=unknown; exit 0; }
+  trap 'rm -f -- "$output"' EXIT
+  if "$node_bin" "$readiness_script" > "$output" 2>/dev/null &&
+     [ "$(wc -c < "$output")" -le 80 ] &&
+     value=$(LC_ALL=C grep -aExm 1 'readiness=(ok|unknown|degraded:(homeassistant|mosquitto|nodered|zigbee2mqtt)(,(homeassistant|mosquitto|nodered|zigbee2mqtt)){0,3})' "$output") &&
+     printf '%s\n' "$value" | cmp -s -- - "$output"; then
+    printf '%s' "$value"
+  else
+    printf '%s' readiness=unknown
+  fi
+)
 
 if [ "$stage" = "offsite-backup" ]; then
   if [ "$dry_run" = true ]; then
@@ -184,18 +314,53 @@ if [ "$stage" = "dietpi" ]; then
 fi
 
 if [ "$stage" = "home-assistant-core" ] || [ "$stage" = "containers" ]; then
+  worker_detail=false
+  if [ "$dry_run" != true ] && [ "${DAILY_OPERATION_ID+x}" = x ]; then
+    case "$detail_file" in
+      /*) worker_detail=true ;;
+      *) echo "daily-host-update stage=$stage reason=stage_detail_invalid" >&2; exit 70 ;;
+    esac
+  fi
   [ "$dry_run" = true ] || require_memory "$stage"
   echo "daily-host-update stage=$stage started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   # Keep streaming to the cron log, but also record the last static refusal code so the
   # result says why the stage stopped (for example a safety gate) instead of only exit 1.
-  image_output=$(mktemp)
-  image_status_file=$(mktemp)
-  set +e
-  image_evidence=$(mktemp) || exit 70
-  { DAILY_IMAGE_RECEIPT=fd3 run_images "$stage" 3>"$image_evidence" 2>&1; echo $? > "$image_status_file"; } | tee "$image_output"
+  image_tmp=$(mktemp -d) || exit 70
+  trap 'rm -rf -- "$image_tmp"' EXIT
+  image_output="$image_tmp/updater"
+  image_status_file="$image_tmp/status"
+  image_evidence="$image_tmp/images"
+  backup_before=""
+  backup_after=""
+  backup_request=""
+  if [ "$dry_run" != true ]; then
+    backup_request="$(date -u +%Y%m%dT%H%M%SZ-%N)$$"
+    if image_repo=$(CDPATH= cd -P -- "$(dirname -- "$docker_update_script")/.." 2>/dev/null && pwd -P); then
+      backup_log="$image_repo/.git-backup.log"
+      backup_before=$(backup_log_state) || backup_before=""
+    fi
+  fi
+  if ! {
+    if DAILY_IMAGE_RECEIPT=fd3 GIT_BACKUP_REQUEST_ID="$backup_request" run_images "$stage" 3>"$image_evidence"; then
+      updater_status=0
+    else
+      updater_status=$?
+    fi
+    printf '%s\n' "$updater_status" > "$image_status_file"
+  } 2>&1 | tee "$image_output"; then
+    exit 70
+  fi
+  if [ -n "$backup_before" ]; then
+    backup_after=$(backup_log_state) || backup_after=""
+  fi
   image_status=$(cat "$image_status_file")
-  set -e
+  case "$image_status" in ''|*[!0-9]*) image_status=70 ;; esac
   image_reason=$(grep -aoE '(update blocked reason|git-backup-reason)=[a-z0-9_]{1,64}' "$image_output" | tail -n 1 | sed 's/.*=//')
+  # The Git deferral can precede a separate failure from the storage command.
+  if [ "$image_status" -ne 0 ] &&
+     grep -aqE '^Error: Command failed: bash scripts/storage-maintenance\.sh( |$)' "$image_output"; then
+    image_reason=storage_maintenance_failed
+  fi
   # 19/11: the stage stopped before recreating anything because a service had no healthcheck
   # and was reported only as "unclassified".
   if [ -z "$image_reason" ] && grep -aqE 'Service [A-Za-z0-9_.-]+ has no readiness probe or healthcheck' "$image_output"; then
@@ -212,33 +377,104 @@ if [ "$stage" = "home-assistant-core" ] || [ "$stage" = "containers" ]; then
       home-assistant-core) shape='image_homeassistant=(held|current|converged)' ;;
       containers) shape='image_portainer=(held|current|converged) image_mosquitto=(held|current|converged) image_matter_server=(held|current|converged) image_appdaemon=(held|current|converged) image_nodered=(held|current|converged) image_zigbee2mqtt=(held|current|converged)' ;;
     esac
-    publication=""
-    if [ "$(wc -l < "$image_evidence")" -eq 2 ] && [ "$(tail -n 1 "$image_evidence")" = publication=deferred ] &&
-       [ "$(tail -c 1 "$image_evidence" | wc -l)" -eq 1 ]; then
-      publication=" publication=deferred"
-      sed -i '2d' "$image_evidence"
+    # Compare the exact bytes, including the final LF, before accepting any fields.
+    if [ "$(wc -c < "$image_evidence")" -le 384 ] &&
+       image_line=$(LC_ALL=C grep -aExm 1 "$shape" "$image_evidence"); then
+      if printf '%s\n' "$image_line" | cmp -s -- - "$image_evidence"; then
+        image_facts=" $image_line"
+      elif printf '%s\n' "$image_line" publication=deferred | cmp -s -- - "$image_evidence"; then
+        case " $image_line " in
+          *'=converged '*) image_facts=" $image_line publication=deferred" ;;
+        esac
+      fi
     fi
-    if [ "$(wc -c < "$image_evidence")" -le 384 ] && [ "$(wc -l < "$image_evidence")" -eq 1 ] &&
-       LC_ALL=C grep -aExq "$shape" "$image_evidence" && [ "$(tail -c 1 "$image_evidence" | wc -l)" -eq 1 ]; then
-      image_facts=$(cat "$image_evidence")$publication
-    else
+    if [ -z "$image_facts" ]; then
       image_status=70
       image_reason=image_receipt_invalid
     fi
   fi
-  rm -f -- "$image_output" "$image_status_file" "$image_evidence"
-  if [ -n "$image_facts" ]; then image_facts=" $image_facts"; fi
-  case "$image_status" in ''|*[!0-9]*) image_status=70 ;; esac
-  reason_field=""
-  [ "$image_status" -eq 0 ] || reason_field=" reason=${image_reason:-unclassified}"
-  # The updater already waits for each recreated service; this reports the core
-  # services as a whole after the stage, including the ones it did not touch.
+
+  # Capture readiness before accepting the Git proof and before returning any
+  # image success to the worker. The updater owns its internal housekeeping.
   readiness_detail=""
   if [ "$dry_run" != true ]; then
-    readiness_detail=" $(readiness_field)"
-    echo "daily-host-update stage=$stage${readiness_detail}"
+    readiness=$(readiness_field)
+    readiness_detail=" $readiness"
+    echo "daily-host-update stage=$stage $readiness"
+    if [ "$image_status" -eq 0 ] && [ "$readiness" != readiness=ok ]; then
+      image_status=70
+      image_reason=maintenance_return_unconfirmed
+    fi
   fi
-  write_detail "stage=$stage stage_exit=$image_status${reason_field}${readiness_detail}${image_facts} mode=$([ "$dry_run" = true ] && printf dry-run || printf production)"
+
+  if [ "$dry_run" != true ] && [ "$image_status" -eq 0 ]; then
+    backup_status=0
+    git_output="$image_output"
+    case " $image_line " in
+      *'=converged '*)
+        # The updater ran the backup itself. Match that invocation to the log.
+        # An exit 75 from it does not prove that a local save completed.
+        if [ "$(LC_ALL=C grep -aEc '^\[[^]]+\] run: bash scripts/git-backup\.sh$' "$image_output")" != 1 ]; then
+          backup_status=70
+        elif [ "${image_facts##* }" = publication=deferred ]; then
+          backup_status=75
+        fi
+        ;;
+      *)
+        # With no recreation the updater never calls Git. Run the canonical
+        # backup here so a previous failure cannot turn into an unproved success.
+        if [ -n "$backup_before" ] && [ "$backup_before" = "$backup_after" ] &&
+           [ "$(backup_log_state)" = "$backup_before" ] &&
+           [ "${GIT_BACKUP_REMOTE:-origin}:${GIT_BACKUP_BRANCH:-main}" = origin:main ] &&
+           [ "$(image_git rev-parse --show-toplevel)" = "$image_repo" ] &&
+           [ "$(image_git symbolic-ref -q HEAD)" = refs/heads/main ]; then
+          git_output="$image_tmp/backup-output"
+          (cd -- "$image_repo" && GIT_BACKUP_REQUEST_ID="$backup_request" bash scripts/git-backup.sh) \
+            > "$git_output" 2>&1 || backup_status=$?
+          backup_after=$(backup_log_state) || backup_after=""
+          cat -- "$git_output"
+        else
+          backup_status=70
+        fi
+        ;;
+    esac
+    backup_outcome=$(image_backup_outcome) || backup_outcome=""
+    git_reason=$(LC_ALL=C grep -aEx 'git-backup-reason=[a-z0-9_]{1,64}' "$git_output" || :)
+    publication=$(LC_ALL=C grep -aEx 'git-backup-publication=pending' "$git_output" || :)
+    case "$backup_status:$backup_outcome:$git_reason:$publication" in
+      0:published::|0:pushed\ *::) ;;
+      0:pending\ *::git-backup-publication=pending) image_facts="$image_facts publication=deferred" ;;
+      *) backup_status=70 ;;
+    esac
+    if [ "$backup_status" -ne 0 ] || ! verify_image_revision "$backup_outcome"; then
+      image_status=70
+      image_reason=git_publication_unconfirmed
+      case "$backup_outcome" in
+        locked) image_reason=git_backup_lock_busy ;;
+        guard_failed) image_reason=git_validation_guard_unavailable ;;
+      esac
+      case "$git_reason" in
+        git-backup-reason=maintenance_busy) image_reason=maintenance_busy ;;
+      esac
+    fi
+  fi
+
+  reason_field=""
+  if [ "$image_status" -ne 0 ]; then
+    reason_field=" reason=${image_reason:-unclassified}"
+    image_facts=""
+  fi
+  image_detail="stage=$stage stage_exit=$image_status${reason_field}${readiness_detail}${image_facts} mode=$([ "$dry_run" = true ] && printf dry-run || printf production)"
+  if [ "$worker_detail" = true ]; then
+    if ! write_detail "$image_detail" || [ ! -f "$detail_file" ] || [ -L "$detail_file" ] ||
+       ! printf '%s\n' "$image_detail" | cmp -s -- - "$detail_file"; then
+      rm -f -- "$detail_file" "${detail_file}.$$" 2>/dev/null || :
+      echo "daily-host-update stage=$stage reason=stage_detail_invalid" >&2
+      [ "$image_status" -ne 0 ] || image_status=70
+    fi
+  else
+    write_detail "$image_detail"
+  fi
   exit "$image_status"
 fi
 
