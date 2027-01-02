@@ -20,7 +20,7 @@ revisado, hashes fixados em `requirements.lock`). Um adaptador TLS limitado à U
 roteador está em `mer.py`.
 
 Um repasse genérico da interface entregaria a configuração inteira, inclusive a senha do Wi-Fi. Por
-isso o broker oferece leituras fechadas e cinco ações.
+isso o broker oferece leituras fechadas e seis ações. A sexta, `set_guest`, só atende a casa ([Rede de convidados](#rede-de-convidados)).
 
 ## Arquitetura
 
@@ -129,13 +129,45 @@ um retrato ainda válido, `observed_at` continua sendo o horário original da
 amostra. O coletor usa esse horário para comprovar frescor, mesmo quando
 `written_at` avança. A retomada da coleta, por si só, não comprova reconexão WAN.
 
+## Rede de convidados
+
+O serviço está instalado desde 01/01/2027. O painel, os scripts e o fluxo do Node-RED ainda não. Ligar a rede nunca foi testado no roteador real. O proprietário pediu um botão, a lista
+de quem está conectado e uma rede sem senha, por ser temporária.
+
+- O painel chama `script.rede_convidados` com 3, 6 ou 12 horas, ou 0 para desligar. A aba `rede_convidados` do Node-RED guarda a hora
+  de desligar, inclusive ao reiniciar, e chama `script.roteador_rede_convidados`.
+- O broker escreve só o campo liga/desliga (`bEnable`) das redes de 2,4 e 5 GHz e lê de volta, uma tentativa por banda. Se a leitura não mostrar as duas ligadas, ele tenta
+  fechar as duas e informa o estado de cada uma. Fechamento sem prova é tentado de novo a cada coleta, de 5 em 5 min,
+  antes de qualquer outra leitura.
+- Os pedidos do painel são gravados um por vez e atendidos na ordem em que chegaram. Um desligar não é ultrapassado por um ligar antigo.
+- Ligar exige a hora de desligar, de no máximo 12 horas mais 10 minutos de folga; sem ela, o broker recusa. Ligar tem limite de 40 pedidos em 24 h, 20 s entre eles. Desligar
+  não tem limite.
+- O broker guarda essa hora. Se ela passou há 15 minutos e a rede não aparece desligada nas duas bandas, a coleta seguinte (a cada 5 min) manda desligar. Isso só
+  cobre Node-RED ou Home Assistant parados; no dia a dia quem desliga é o Node-RED.
+- O Node-RED repete só o desligar: a cada 5 min e, depois de quatro tentativas, a cada hora. Sem confirmação em 15 min, avisa no celular uma vez.
+- `sensor.guest_network` tem `on`, `on_no_end`, `off`, `turning_on`, `turning_off`, `stuck_on` ou `no_reading`, com hora de desligar e contagem.
+  `on_no_end` é a rede ligada fora do painel. O fluxo não a desliga sozinho.
+- A lista de aparelhos fica em `sensor.roteador_rede_de_convidados`. Ela muda a cada 5 min, na coleta do roteador.
+- A Eva e o Duet leem estado, hora e contagem, e os aparelhos por `router_read`. Não ligam a rede: `router_action` recusa `set_guest`
+  e o serviço de controle nega os dois scripts.
+
+**Antes do primeiro uso**, o proprietário ajusta uma vez no aplicativo ou na página do roteador, nas duas bandas: nome da rede, segurança sem
+senha e as opções de convidados verem uns aos outros e acessarem a rede local, as duas **desligadas**. O broker não lê nem muda esses
+campos. Confira o isolamento com um celular na rede de convidados: Home Assistant, roteador e câmeras não podem abrir.
+
+Uma rede sem senha aceita quem estiver no alcance e não cifra o Wi-Fi. Por isso ela sempre tem hora para acabar.
+
+**Pontos de acesso Omada.** Ficam de fora, porque o aplicativo não oferece comando à casa. O painel tem um lugar reservado para quando houver
+controlador. Antes de ligar a integração, siga o [cuidado com o firmware](../../OMADA_AP_FIRMWARE.md#antes-de-ligar-uma-fonte-da-versão-instalada).
+A rede de convidados neles precisa do mesmo isolamento e da mesma hora para desligar.
+
 ## Instalar, verificar, reverter
 
 Operador Root [`install.py`](../../../scripts/raspberry-mcp/router/install.py) com
 `prepare`, `apply`, `verify`, `upgrade` e `rollback`, uma invocação por verbo:
 
 - O `upgrade` troca broker, rota ou unidades instalados só quando os bytes atuais são de uma
-  versão anterior conhecida (`PREVIOUS`), guarda a versão antiga e não reinicia nada.
+  versão anterior conhecida (`PREVIOUS`; na política, o mesmo conteúdo sem o limite de `set_guest`), guarda a versão antiga e não reinicia nada.
 
 - O `apply` cria o usuário de sistema, o venv em `/usr/local/lib/raspberry-router/venv`
   (só a partir das wheels locais com os hashes do `requirements.lock`), a política com o
@@ -155,7 +187,7 @@ as ações são recusadas e as leituras continuam. `revoked: true` corta também
 - `scripts/raspberry-mcp/router/test_broker.py`: roteador falso no formato real do
   firmware. Cobre sigilo de MAC, IP e senha, cache, retrato antigo, novo × conhecido ×
   reconexão, paginação, duas fases, validade, orçamento compartilhado, conferência de
-  canal, reconexão, bloqueio, protegidos e pedidos do HA.
+  canal, reconexão, bloqueio, protegidos, rede de convidados e pedidos do HA.
 - `router/router-route.test.mjs`: argumentos fechados e reply perdido = `uncertain`.
 - `homeassistant/tests/test_router_tools.py`: leitor de status e gravador de pedidos.
 

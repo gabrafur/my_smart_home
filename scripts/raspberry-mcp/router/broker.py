@@ -10,10 +10,11 @@ Entry points (one per systemd unit):
 
 Reads use a shared snapshot (at most CACHE_SECONDS old) so callers do not log in again and again; the router
 accepts one admin session at a time, so every session runs under one lock. Actions (reboot, reconnect_wan,
-set_channel, block_client, unblock_client) are recorded before they are sent, budgeted per action, never
+set_channel, block_client, unblock_client, set_guest) are recorded before they are sent, budgeted per action, never
 retried automatically and followed by a read-back. MCP actions are two-phase (prepare -> apply with the
 returned action_id); Home Assistant / Node-RED requests rely on the confirmation of their own interface.
 """
+import contextlib
 import datetime
 import fcntl
 import hashlib
@@ -36,8 +37,12 @@ POLICY = HERE / 'policy.json'
 STATE = Path(os.environ.get('STATE_DIRECTORY', '/var/lib/raspberry-router'))
 TOOLS = ('router_read', 'router_action')
 VIEWS = ('summary', 'clients', 'client', 'radios', 'ports', 'log', 'actions')
-ACTIONS = ('reboot', 'reconnect_wan', 'set_channel', 'block_client', 'unblock_client')
+ACTIONS = ('reboot', 'reconnect_wan', 'set_channel', 'block_client', 'unblock_client', 'set_guest')
+MCP_ACTIONS = ACTIONS[:-1]  # the guest network has an end time kept by Node-RED, so only the house interface opens it
 BANDS = {'2g': 1, '5g': 2}
+GUEST_BLOCKS = {band: '33|%d,2,0' % layer for band, layer in BANDS.items()}
+GUEST_LONGEST = 12 * 3600 + 600  # the longest time the house offers, plus the delay of the request
+GUEST_GRACE = 900  # Node-RED turns the network off on time; the collector only steps in this long after the end
 WIDTHS = {'auto': 0, '20': 1, '40': 2, '80': 3}
 WIDTH_NAMES = {v: k for k, v in WIDTHS.items()}
 POWER = {'0': 'min', '1': 'high', '2': 'medium', '3': 'low', '4': 'max'}
@@ -157,7 +162,7 @@ class Lock:
         self.path, self.wait = store.path('session.lock'), wait
 
     def __enter__(self):
-        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        self.fd = os.open(self.path, os.O_RDONLY | os.O_CREAT, 0o600)  # reading is enough to hold it, also where nothing may be written
         deadline = time.monotonic() + self.wait
         while True:
             try:
@@ -228,7 +233,7 @@ def parse_snapshot(blocks, auto_channels, key, now):
             'mode_code': to_int(basic.get('uBgnMode')),
             'power': POWER.get(basic.get('uPower'), 'unknown'),
             'mu_mimo': main.get('bMumimo') == '1' if 'bMumimo' in main else None,
-            'guest_enabled': guest.get('bEnable') == '1' if guest else None,
+            'guest_enabled': {'0': False, '1': True}.get(guest.get('bEnable')),
             'iot_enabled': iot.get('bEnable') == '1' if iot else None,
         }
     smart = mer.fields(blocks.get('54|1,0,0', []))
@@ -331,10 +336,11 @@ def collect_live(router, store, now, with_log=False):
     key = store.key()
     with router.session() as s:
         blocks = s.read(CORE_BLOCKS)
-        try:
-            blocks.update(s.read(EXTRA_BLOCKS))
-        except mer.RouterError:
-            pass
+        for block in EXTRA_BLOCKS:  # one by one: a failed read hides only its own network
+            try:
+                blocks.update(s.read([block]))
+            except mer.RouterError:
+                pass
         auto = {}
         for band in BANDS:
             try:
@@ -410,10 +416,16 @@ def public_client(c, reg, now):
             'history_since': iso(min([row.get('first_seen')] + [e[0] for e in row.get('events', [])])) if row else None}
 
 
+def spent(ledger, action, now):
+    """Ledger rows that count against the daily limit. Closing the guest network never does."""
+    return [r for r in ledger if r['action'] == action and r['outcome'] != 'refused' and now - r['at'] < 86400
+            and not (action == 'set_guest' and r['params'].get('enabled') is False)]
+
+
 def budgets(policy, ledger, now):
     out = {}
     for action, limit in policy['limits'].items():
-        rows = [r for r in ledger if r['action'] == action and r['outcome'] != 'refused' and now - r['at'] < 86400]
+        rows = spent(ledger, action, now)
         last = max((r['at'] for r in rows), default=None)
         out[action] = {'remaining_24h': max(0, limit['per_24h'] - len(rows)),
                        'next_allowed_at': iso(last + limit['spacing_seconds']) if last and now - last < limit['spacing_seconds'] else None}
@@ -490,6 +502,9 @@ def describe_action(action, params, snap):
         return 'Reiniciar o roteador: internet e Wi-Fi da casa caem por cerca de 1 a 2 minutos.'
     if action == 'reconnect_wan':
         return 'Derrubar e refazer a conexão PPPoE: a internet cai por alguns segundos; a rede local continua.'
+    if action == 'set_guest':
+        return ('Ligar a rede de convidados nas duas bandas até %s.' % iso(params['until']) if params['enabled']
+                else 'Desligar a rede de convidados nas duas bandas.')
     if action == 'set_channel':
         return 'Mudar o rádio %s para canal %s, largura %s: os aparelhos Wi-Fi dessa banda reconectam em alguns segundos.' % (
             params['band'], params['channel'] or 'automático', params['width'])
@@ -500,13 +515,18 @@ def describe_action(action, params, snap):
     return 'Desbloquear o aparelho "%s" (remove da lista negra).' % name
 
 
-def check_action(action, params, policy, store, snap):
+def check_action(action, params, policy, store, snap, now=None):
     """Static validation; returns normalized params. The channel list is checked again live at apply."""
     need(action in ACTIONS, 'action_refused')
     need(type(params) is dict, 'parameters_refused')
     if action in ('reboot', 'reconnect_wan'):
         need(not params, 'parameters_refused')
         return {}
+    if action == 'set_guest':
+        need(type(params.get('enabled')) is bool and set(params) == ({'enabled', 'until'} if params['enabled'] else {'enabled'}), 'parameters_refused')
+        if params['enabled']:  # an open network never starts without its end
+            need(type(params['until']) is int and now is not None and now < params['until'] <= now + GUEST_LONGEST, 'guest_end_refused')
+        return dict(params)
     if action == 'set_channel':
         need(set(params) == {'band', 'channel', 'width'}, 'parameters_refused')
         need(params['band'] in BANDS and params['width'] in WIDTHS, 'parameters_refused')
@@ -526,11 +546,38 @@ def check_action(action, params, policy, store, snap):
     return {'client_id': params['client_id']}
 
 
-def budget_ok(policy, ledger, action, now):
+def budget_ok(policy, ledger, action, now, params=None):
+    if action == 'set_guest' and params['enabled'] is False:
+        return  # nothing may keep an open network on
     limit = policy['limits'][action]
-    rows = [r for r in ledger if r['action'] == action and r['outcome'] != 'refused' and now - r['at'] < 86400]
+    rows = spent(ledger, action, now)
     need(len(rows) < limit['per_24h'], 'daily_action_limit')
     need(not rows or now - max(r['at'] for r in rows) >= limit['spacing_seconds'], 'minimum_spacing')
+
+
+def guest_bands(s):
+    """On/off per band; None when that band could not be read."""
+    out = {}
+    for band, block in GUEST_BLOCKS.items():
+        try:
+            out[band] = {'0': False, '1': True}.get(mer.fields(s.read([block]).get(block, [])).get('bEnable'))
+        except mer.RouterError:
+            out[band] = None
+    return out
+
+
+def switch_guest(s, enabled, still_valid=lambda: True):
+    """One attempt per band, each on its own. Returns the bands whose write failed or came too late."""
+    failed = []
+    for band, block in GUEST_BLOCKS.items():
+        if not still_valid():
+            failed.append(band)
+            continue
+        try:
+            s.write(block, {'bEnable': int(enabled)})
+        except mer.RouterError:
+            failed.append(band)
+    return failed
 
 
 def execute(action, params, s, store, snap, clock, sleep):
@@ -554,6 +601,39 @@ def execute(action, params, s, store, snap, clock, sleep):
             if state['connected'] and state['uptime_seconds'] is not None and state['uptime_seconds'] < 120:
                 return 'confirmed', state, None
         return 'unconfirmed', state, 'the router may still be dialing; read again with router_read view=summary'
+    if action == 'set_guest':
+        # Only the on/off field: name, open access and isolation stay as the owner set them in the router.
+        on = params['enabled']
+        in_time = lambda: not on or clock() < params['until']
+        if on:
+            need(None not in guest_bands(s).values(), 'guest_network_not_supported')
+            need(in_time(), 'guest_end_refused')  # the login and the reads take time
+        # Until the reading proves otherwise, the collector has a network to close: a crash here leaves nothing open.
+        kept = {'until': params.get('until'), 'at': clock(), 'closing': True}
+        store.save('guest.json', kept)
+        failed = switch_guest(s, on, in_time)
+        readback = None
+        if not failed:
+            sleep(8)
+            readback = guest_bands(s)
+        if readback and all(v is on for v in readback.values()) and in_time():
+            store.save('guest.json', dict(kept, closing=False) if on else None)
+            if in_time():
+                return 'confirmed', readback, None
+            store.save('guest.json', kept)
+        note = 'write_failed:' + ','.join(failed) if failed else None
+        if on:  # not proved open on both bands and in time: try to close both and tell what each one reads now
+            closing = switch_guest(s, False)
+            note = ';'.join([note or ('not_on_both_bands' if in_time() else 'end_passed')] + (['close_failed:' + ','.join(closing)] if closing else []))
+        if on or failed:
+            sleep(8)
+            readback = guest_bands(s)
+        if on:  # only the reading tells whether it closed; without it the collector keeps trying
+            closed = all(v is False for v in readback.values())
+            note += ';closed_again' if closed else ';still_open_or_unread'
+            if closed:
+                store.save('guest.json', None)
+        return ('uncertain' if failed else 'unconfirmed'), readback, note
     if action == 'set_channel':
         layer = BANDS[params['band']]
         allowed = {to_int(x) for x in s.instr('wlan channelList %s' % params['band']).split()} - {None}
@@ -582,35 +662,73 @@ def execute(action, params, s, store, snap, clock, sleep):
     return ('confirmed' if listed == want else 'unconfirmed'), {'in_blacklist': listed}, None
 
 
+def trimmed(ledger, now):
+    """The last rows, plus every row that still counts against a daily limit: closing many times never frees an opening."""
+    counted = {r['id'] for action in ACTIONS for r in spent(ledger, action, now)}
+    recent = {r['id'] for r in ledger[-1000:] if now - r['at'] < LEDGER_KEEP}
+    return [r for r in ledger if r['id'] in counted | recent]
+
+
 def run_action(action, params, origin, policy, router, store, clock, sleep, action_id=None):
     """Budget, record intent, send once, read back. Never retried."""
-    need(policy['enabled'] and not policy['revoked'], 'router_control_disabled')
     with Lock(store, wait=40):
-        snap = store.load('snapshot.json', None)
-        params = check_action(action, params, policy, store, snap)
-        ledger = store.load('ledger.json', [])
-        now = clock()
-        budget_ok(policy, ledger, action, now)
-        row = {'id': action_id or 'a' + secrets.token_hex(12), 'at': now, 'at_iso': iso(now), 'origin': origin,
-               'action': action, 'params': params, 'outcome': 'intent_recorded'}
-        ledger.append(row)
-        store.save('ledger.json', [r for r in ledger if now - r['at'] < LEDGER_KEEP][-1000:])
-        try:
+        return run_locked(action, params, origin, policy, router, store, clock, sleep, action_id)
+
+
+def run_locked(action, params, origin, policy, router, store, clock, sleep, action_id=None):
+    need(policy['enabled'] and not policy['revoked'], 'router_control_disabled')
+    snap = store.load('snapshot.json', None)
+    now = clock()
+    params = check_action(action, params, policy, store, snap, now)
+    ledger = store.load('ledger.json', [])
+    budget_ok(policy, ledger, action, now, params)
+    row = {'id': action_id or 'a' + secrets.token_hex(12), 'at': now, 'at_iso': iso(now), 'origin': origin,
+           'action': action, 'params': params, 'outcome': 'intent_recorded'}
+    ledger.append(row)
+    store.save('ledger.json', trimmed(ledger, now))
+    try:
+        with router.session() as s:
+            outcome, readback, note = execute(action, params, s, store, snap, clock, sleep)
+        if action == 'set_guest' and params['enabled'] and outcome == 'confirmed' and clock() >= params['until']:  # the logout took the last seconds
+            outcome, note = 'unconfirmed', 'end_passed'
+            store.save('guest.json', {'until': params['until'], 'at': now, 'closing': True})
             with router.session() as s:
-                outcome, readback, note = execute(action, params, s, store, snap, clock, sleep)
-        except Refused as error:
-            outcome, readback, note = 'refused', None, str(error)
-        except mer.RouterError as error:
-            outcome, readback, note = 'uncertain', None, str(error)
-        ledger = store.load('ledger.json', [])
-        for r in ledger:
-            if r['id'] == row['id']:
-                r.update(outcome=outcome, readback=readback, note=note, finished_at=clock(), finished_at_iso=iso(clock()))
-                row = r
-        store.save('ledger.json', ledger)
-        if snap:
-            store.save('snapshot.json', dict(snap, stale=True))  # the next read logs in again
+                closed, readback, _ = execute(action, {'enabled': False}, s, store, snap, clock, sleep)
+            note += ';closed_again' if closed == 'confirmed' else ';still_open_or_unread'
+    except Refused as error:
+        outcome, readback, note = 'refused', None, str(error)
+    except mer.RouterError as error:
+        outcome, readback, note = 'uncertain', None, str(error)
+    ledger = store.load('ledger.json', [])
+    for r in ledger:
+        if r['id'] == row['id']:
+            r.update(outcome=outcome, readback=readback, note=note, finished_at=clock(), finished_at_iso=iso(clock()))
+            row = r
+    store.save('ledger.json', ledger)
+    if snap:
+        store.save('snapshot.json', dict(snap, stale=True))  # the next read logs in again
     return row
+
+
+def close_expired_guest(policy, router, store, clock, sleep):
+    """Last resort of the collector: a closing was not proved, or the kept end is long past.
+
+    Node-RED decides and turns off on time. This only covers a failed closing and Node-RED or Home Assistant being down.
+    It runs before the general reading, which a slow router could stretch past the time of the whole collection."""
+    with Lock(store, wait=40):  # decide and act under one lock: an opening in between would lose its end
+        kept = store.load('guest.json', None)
+        if not kept or not kept['closing'] and clock() < kept['until'] + GUEST_GRACE:
+            return None
+        return run_locked('set_guest', {'enabled': False}, 'guest_end', policy, router, store, clock, sleep)
+
+
+def forget_closed_guest(store):
+    """Turned off in the app of the router: a newer reading with both bands off ends the kept hour."""
+    with Lock(store, wait=40):
+        kept, snap = store.load('guest.json', None), store.load('snapshot.json', None)
+        if kept and snap and not snap.get('stale') and snap['observed_at'] > kept['at'] and all(
+                snap['radios'][band]['guest_enabled'] is False for band in BANDS):
+            store.save('guest.json', None)
 
 
 def confirm_reboots(store, snap):
@@ -632,7 +750,7 @@ def action(args, policy, router, store, clock, sleep):
     need(phase in ('prepare', 'apply'), 'parameters_refused')
     pending = {k: v for k, v in store.load('pending.json', {}).items() if clock() - v['at'] < PENDING_SECONDS}
     if phase == 'prepare':
-        need(set(args) <= {'host', 'phase', 'action', 'params'} and args.get('action') in ACTIONS, 'parameters_refused')
+        need(set(args) <= {'host', 'phase', 'action', 'params'} and args.get('action') in MCP_ACTIONS, 'parameters_refused')
         need(policy['enabled'] and not policy['revoked'], 'router_control_disabled')
         snap, source, error = snapshot(router, store, clock)
         params = check_action(args['action'], args.get('params') or {}, policy, store, snap)
@@ -647,6 +765,7 @@ def action(args, policy, router, store, clock, sleep):
     item = pending.pop(args['action_id'], None)
     store.save('pending.json', pending)
     need(item is not None, 'action_id_unknown_or_expired')
+    need(item['action'] in MCP_ACTIONS, 'action_refused')
     row = run_action(item['action'], item['params'], 'mcp', policy, router, store, clock, sleep, action_id=args['action_id'])
     return dict(public_ledger_row(row), state=row['outcome'])
 
@@ -690,6 +809,7 @@ def write_status(policy, store, clock):
         out.update(firmware=snap['firmware'], wan=snap['wan'], radios=snap['radios'],
                    access_control=snap['access_control'],
                    clients=[public_client(c, reg, now) for c in snap['clients']],
+                   guest_until=iso(None if (kept := store.load('guest.json', None) or {}).get('closing', True) else kept['until']),
                    budgets=budgets(policy, ledger, now), recent_actions=[public_ledger_row(r) for r in ledger[-10:]][::-1],
                    **public_ports(snap))
     folder = Path(policy['home_assistant']['status_dir'])
@@ -705,7 +825,13 @@ def run_requests(policy, router, store, clock, sleep):
     results = Path(policy['home_assistant']['status_dir']) / 'results'
     results.mkdir(exist_ok=True)
     done = 0
-    for path in sorted(folder.iterdir())[:20]:
+    def order(path):  # as asked, whoever asked: turning off after turning on must stay last
+        try:
+            return path.stat().st_mtime_ns, path.name
+        except OSError:
+            return 0, path.name
+
+    for path in sorted(folder.iterdir(), key=order)[:20]:
         try:
             raw = path.read_bytes()[:4097] if path.suffix == '.json' and path.is_file() else None
             path.unlink()  # anything left in the folder would retrigger the path unit
@@ -731,13 +857,22 @@ def run_requests(policy, router, store, clock, sleep):
     return done
 
 
+def collect(policy, router, store, clock, sleep):
+    closed = None
+    with contextlib.suppress(Refused):  # busy or disabled: the next collection tries again
+        closed = close_expired_guest(policy, router, store, clock, sleep)
+    snapshot(router, store, clock, max_age=0 if closed else 30, with_log=True)
+    with contextlib.suppress(Refused):
+        forget_closed_guest(store)
+
+
 def main(argv):
     policy = load_policy()
     store = Store()
     router = Router(policy, read_credentials())
     if argv[1:] == ['--collect']:
         if not policy['revoked']:
-            snapshot(router, store, time.time, max_age=30, with_log=True)
+            collect(policy, router, store, time.time, time.sleep)
         write_status(policy, store, time.time)
         return 0
     if argv[1:] == ['--requests']:

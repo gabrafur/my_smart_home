@@ -446,7 +446,7 @@ slow disk reads and locks per day, writing only when a read is slow.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"luzes-da-casa-pelo-mcp","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-28","evidence":[{"file":"scripts/raspberry-mcp/ha-lights/broker.py","sha256":"60e7bb2932fa5f5bd5105582778a4ab056308d342d70f483c2088a6fa7145ecd"},{"file":"scripts/raspberry-mcp/ha-lights/policy.json","sha256":"96865b2780477fb186046b6dff543c7784cda6b6f273812149d77064bfdf4c33"},{"file":"scripts/raspberry-mcp/ha-lights/lights-route.mjs","sha256":"0a20555b0f315acb974d246bd7cd21eef34a6105ac5846745d6ca5bb7a5eab90"},{"file":"scripts/raspberry-mcp/ha-lights/overlay.py","sha256":"990ff744a2dc9628737624ff7a6d2d2cb55a02531898c3b6d265d540734522f5"},{"file":"docs/raspberry-mcp/reference/household-lights.md","sha256":"2e8c2e116194c1a58fc241c01eb2ca4a2743533a950b876f03b7472fe31ceb6c"}]} -->
+<!-- memory-record {"id":"luzes-da-casa-pelo-mcp","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/raspberry-mcp/ha-lights/broker.py","sha256":"c63b359c8bdfe0411c75179c114bd423b8f208e17ab9667b774528f6e509d05f"},{"file":"scripts/raspberry-mcp/ha-lights/policy.json","sha256":"96865b2780477fb186046b6dff543c7784cda6b6f273812149d77064bfdf4c33"},{"file":"scripts/raspberry-mcp/ha-lights/lights-route.mjs","sha256":"0a20555b0f315acb974d246bd7cd21eef34a6105ac5846745d6ca5bb7a5eab90"},{"file":"scripts/raspberry-mcp/ha-lights/overlay.py","sha256":"990ff744a2dc9628737624ff7a6d2d2cb55a02531898c3b6d265d540734522f5"},{"file":"docs/raspberry-mcp/reference/household-lights.md","sha256":"87dbdce7002fef2a2d0e3be263c2108f9b465c419cd2c981dea84de0a20ef1b7"}]} -->
 ## Household lights through MCP
 
 For an infrared AC missing from climate results, check `related_controls`
@@ -528,7 +528,7 @@ Assistant prevents overlapping runs of the same entity.
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-31","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"ca5e6daa75b5c7227927c08b917a3edb64416fef814bfa1fb9f0a7984a31f54a"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"0529412bfa57606dca8a0eef64c32b8ed1ee165a83bb980fde4037d5298b848c"}]} -->
+<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"82dd853a5ce55a2ac892f388d52e5777342e7e1f4fc5df854058f4000ac8373d"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"0529412bfa57606dca8a0eef64c32b8ed1ee165a83bb980fde4037d5298b848c"}]} -->
 ## Claude Duet reads the same diagnostics as the Dots
 
 The ChatGPT Dots (Eva) and Claude reach the same MCP socket and server. Only the
@@ -599,7 +599,7 @@ The private Node updater uses GNU tar with -xJf. On Debian, keep xz-utils instal
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"5896a1813e531043485cc3d435da6b86fbdc446066dc3240f6c7e1bc7000f0c5"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"461ac693c9572b56d86670b1376e9dda475bd84903eb6af4d498dac36b806f6f"},{"file":"homeassistant/tools/router_status.py","sha256":"dd6ced12e2df01c616a8ec52cd9bd1c1443ea17914d9cd5abd473357e9988143"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"c745038a77f9cbd7eb17e6a885baf02c8b44ce5f7dfb1a84854e4aaf680ff722"}]} -->
+<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"1f3e15732d231f8d514452d647ebd08934e857e07a638975b8b86837dbc9d1d6"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"1df1b816ab5cf5fdb9830bf03c55890b224feef5e74161e23d1938ee98dc5693"},{"file":"homeassistant/tools/router_status.py","sha256":"dd6ced12e2df01c616a8ec52cd9bd1c1443ea17914d9cd5abd473357e9988143"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"28f62da23155b7515e27b09ea1b75642dae0942b938aade1b351991a1da53724"}]} -->
 ## Contradiction in the router port table
 
 When the physical table shows all ports down during a connected WAN session,
@@ -901,7 +901,7 @@ Políticas seladas fixam a identidade das travas compartilhadas. Uma trava criad
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"luzes-da-casa-pelo-mcp-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2026-12-28","evidence":[{"file":"scripts/raspberry-mcp/ha-lights/broker.py","sha256":"60e7bb2932fa5f5bd5105582778a4ab056308d342d70f483c2088a6fa7145ecd"},{"file":"scripts/raspberry-mcp/ha-lights/policy.json","sha256":"96865b2780477fb186046b6dff543c7784cda6b6f273812149d77064bfdf4c33"},{"file":"scripts/raspberry-mcp/ha-lights/lights-route.mjs","sha256":"0a20555b0f315acb974d246bd7cd21eef34a6105ac5846745d6ca5bb7a5eab90"},{"file":"scripts/raspberry-mcp/ha-lights/overlay.py","sha256":"990ff744a2dc9628737624ff7a6d2d2cb55a02531898c3b6d265d540734522f5"},{"file":"docs/raspberry-mcp/reference/household-lights.md","sha256":"2e8c2e116194c1a58fc241c01eb2ca4a2743533a950b876f03b7472fe31ceb6c"}]} -->
+<!-- memory-record {"id":"luzes-da-casa-pelo-mcp-pt-br","category":"OPERATING_PROCEDURE","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/raspberry-mcp/ha-lights/broker.py","sha256":"c63b359c8bdfe0411c75179c114bd423b8f208e17ab9667b774528f6e509d05f"},{"file":"scripts/raspberry-mcp/ha-lights/policy.json","sha256":"96865b2780477fb186046b6dff543c7784cda6b6f273812149d77064bfdf4c33"},{"file":"scripts/raspberry-mcp/ha-lights/lights-route.mjs","sha256":"0a20555b0f315acb974d246bd7cd21eef34a6105ac5846745d6ca5bb7a5eab90"},{"file":"scripts/raspberry-mcp/ha-lights/overlay.py","sha256":"990ff744a2dc9628737624ff7a6d2d2cb55a02531898c3b6d265d540734522f5"},{"file":"docs/raspberry-mcp/reference/household-lights.md","sha256":"87dbdce7002fef2a2d0e3be263c2108f9b465c419cd2c981dea84de0a20ef1b7"}]} -->
 ## Luzes da casa pelo MCP
 
 Se o ar infravermelho faltar na busca por clima, consulte `related_controls`
@@ -934,7 +934,7 @@ O escalonador do cartão SD é mq-deadline, que atende RT e best-effort antes da
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots-pt-br","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2026-12-31","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"ca5e6daa75b5c7227927c08b917a3edb64416fef814bfa1fb9f0a7984a31f54a"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"0529412bfa57606dca8a0eef64c32b8ed1ee165a83bb980fde4037d5298b848c"}]} -->
+<!-- memory-record {"id":"duet-paridade-de-diagnostico-com-os-dots-pt-br","category":"IMPORTANT_DISCOVERY","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/raspberry-mcp/remote-edge/edge.py","sha256":"a834c76e3e2e4322b02397f181647eac89b37b9ea1c277b26b23964a887c9ef3"},{"file":"scripts/raspberry-mcp/portable-http/gateway.py","sha256":"82dd853a5ce55a2ac892f388d52e5777342e7e1f4fc5df854058f4000ac8373d"},{"file":"scripts/raspberry-mcp/remote-edge/test_parity.py","sha256":"0529412bfa57606dca8a0eef64c32b8ed1ee165a83bb980fde4037d5298b848c"}]} -->
 ## O Claude Duet lê os mesmos diagnósticos dos Dots
 
 O ChatGPT Dots (Eva) e o Claude chegam ao mesmo socket e ao mesmo servidor MCP. Só mudam as listas de permissão: `DIAGNOSTIC_TOOLS` no edge (por identidade) e no gateway (uma chave restrita única). Uma ferramenta liberada só de um lado deixa o outro assistente sem o motivo da falha. `test_parity.py` exige uma decisão para cada ferramenta dos Dots. Cada camada precisa esperar mais que a de trás; senão uma fonte lenta vira um 504 genérico e fecha a sessão. Uma página cheia de `ha_states_read` pode passar de 256 KiB, porque a resposta leva uma cópia em texto e outra estruturada.
@@ -971,7 +971,7 @@ O atualizador do Node privado usa GNU tar com -xJf. No Debian, mantenha o pacote
 
 <!-- /memory-record -->
 
-<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada-pt-br","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2026-12-11","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"5896a1813e531043485cc3d435da6b86fbdc446066dc3240f6c7e1bc7000f0c5"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"461ac693c9572b56d86670b1376e9dda475bd84903eb6af4d498dac36b806f6f"},{"file":"homeassistant/tools/router_status.py","sha256":"dd6ced12e2df01c616a8ec52cd9bd1c1443ea17914d9cd5abd473357e9988143"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"c745038a77f9cbd7eb17e6a885baf02c8b44ce5f7dfb1a84854e4aaf680ff722"}]} -->
+<!-- memory-record {"id":"roteador-leitura-fisica-indeterminada-pt-br","category":"KNOWN_FAILURE_MODE","kind":"VERIFIED_FACT","last_verified":"2027-01-01","evidence":[{"file":"scripts/raspberry-mcp/router/broker.py","sha256":"1f3e15732d231f8d514452d647ebd08934e857e07a638975b8b86837dbc9d1d6"},{"file":"scripts/raspberry-mcp/router/test_broker.py","sha256":"1df1b816ab5cf5fdb9830bf03c55890b224feef5e74161e23d1938ee98dc5693"},{"file":"homeassistant/tools/router_status.py","sha256":"dd6ced12e2df01c616a8ec52cd9bd1c1443ea17914d9cd5abd473357e9988143"},{"file":"docs/raspberry-mcp/reference/router.md","sha256":"28f62da23155b7515e27b09ea1b75642dae0942b938aade1b351991a1da53724"}]} -->
 ## Contradição na tabela de portas do roteador
 
 Quando a tabela física indica todas as portas desligadas durante uma sessão WAN conectada, o broker retorna estados de link desconhecidos e explica a contradição em `ports_coverage`. Se a divergência se limitar à WAN, ele conserva as observações das demais portas. O Home Assistant usa estado desconhecido para a contagem física enquanto houver uma porta indeterminada.

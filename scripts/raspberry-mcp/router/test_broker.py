@@ -16,7 +16,7 @@ def policy(tmp):
             'protected_names': ['RaspberryPi'],
             'limits': {'reboot': {'per_24h': 2, 'spacing_seconds': 3600}, 'reconnect_wan': {'per_24h': 4, 'spacing_seconds': 600},
                        'set_channel': {'per_24h': 6, 'spacing_seconds': 300}, 'block_client': {'per_24h': 20, 'spacing_seconds': 10},
-                       'unblock_client': {'per_24h': 20, 'spacing_seconds': 10}},
+                       'unblock_client': {'per_24h': 20, 'spacing_seconds': 10}, 'set_guest': {'per_24h': 40, 'spacing_seconds': 20}},
             'home_assistant': {'status_dir': str(tmp / 'status'), 'requests_dir': str(tmp / 'requests')}}
 
 
@@ -36,6 +36,11 @@ class FakeRouter:
             {'mac': MAC_PI, 'name': 'RaspberryPi', 'type': '0', 'online': '1', 'aveRssi': '0', 'duration': '1000'},
             {'mac': MAC_RANDOM, 'name': 'Desconhecido', 'type': '0', 'online': '0', 'aveRssi': '0'},
         ]
+        self.guest = {'33|1,2,0': '0', '33|2,2,0': '0'}
+        self.guest_stuck = False
+        self.guest_fails = set()  # (block, value) writes that raise
+        self.guest_unreadable = None
+        self.clock, self.slow_read, self.slow_write = None, 0, 0
         self.sent = []
         self.login_fails = False
 
@@ -53,6 +58,10 @@ class FakeRouter:
             return ['bEnabled 1', 'uChannel %d' % self.channel[band], 'uChannelWidth %d' % self.width[band], 'uBgnMode 5', 'uPower 1', 'cPassWD secret']
         if block in ('33|1,1,0', '33|2,1,0'):
             return ['bEnable 1', 'cSsid Mordor', 'cPskSecret secret', 'bMumimo 1']
+        if block in self.guest:
+            if block == self.guest_unreadable:
+                return ['cSsid Visitas']
+            return ['bEnable ' + self.guest[block], 'cSsid Visitas', 'cPskSecret secret']
         if block.startswith('33|'):
             return ['bEnable 0']
         if block == '54|1,0,0':
@@ -87,6 +96,8 @@ class FakeSession:
         self.fake.logouts += 1
 
     def read(self, blocks):
+        if self.fake.slow_read:
+            self.fake.clock.t += self.fake.slow_read
         return {b: self.fake.block_lines(b) for b in blocks}
 
     def instr(self, text):
@@ -115,6 +126,14 @@ class FakeSession:
 
     def write(self, block, values):
         self.fake.sent.append((block, dict(values)))
+        if self.fake.slow_write:
+            self.fake.clock.t += self.fake.slow_write
+        if block in self.fake.guest:
+            if (block, values['bEnable']) in self.fake.guest_fails:
+                raise mer.RouterError('router_write_refused')
+            if not (self.fake.guest_stuck and block == '33|2,2,0'):
+                self.fake.guest[block] = str(values['bEnable'])
+            return
         band = '2g' if block == '32|1,0,0' else '5g'
         self.fake.channel[band] = values['uChannel']
         self.fake.width[band] = values['uChannelWidth']
@@ -144,7 +163,7 @@ class BrokerTest(unittest.TestCase):
         self.fake = FakeRouter()
         self.router = broker.Router(self.policy, ('admin', 'pw'), session_factory=lambda *a: FakeSession(self.fake))
         self.store = broker.Store(self.tmp / 'state')
-        self.clock = Clock()
+        self.clock = self.fake.clock = Clock()
         patcher = mock.patch.object(broker, 'own_macs', return_value={MAC_PI})
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -333,6 +352,201 @@ class BrokerTest(unittest.TestCase):
         self.store.save('snapshot.json', snap)
         r = self.call('router_action', phase='prepare', action='block_client', params={'client_id': c['TV Sala']['client_id']})
         self.assertEqual(r['reason'], 'access_control_not_blacklist')
+
+    def request(self, name, **params):
+        (self.tmp / 'requests' / (name + '.json')).write_text(json.dumps({'action': 'set_guest', 'params': params, 'origin': 'nodered'}))
+        broker.run_requests(self.policy, self.router, self.store, self.clock, self.clock.sleep)
+        return json.loads((self.tmp / 'status' / 'results' / (name + '.json')).read_text())
+
+    def test_guest_network_changes_only_the_switch_and_reads_both_bands(self):
+        done = self.request('nr-guest-on', enabled=True, until=int(self.clock.t) + 3600)
+        self.assertEqual((done['outcome'], done['readback']), ('confirmed', {'2g': True, '5g': True}))
+        self.assertEqual(self.fake.sent, [('33|1,2,0', {'bEnable': 1}), ('33|2,2,0', {'bEnable': 1})])
+        self.assertTrue(self.call('router_read', view='radios')['radios']['5g']['guest_enabled'])
+        self.assertEqual(self.request('nr-guest-soon', enabled=True, until=int(self.clock.t) + 3600)['note'], 'minimum_spacing')
+        self.fake.guest_stuck = True
+        half = self.request('nr-guest-off', enabled=False)
+        self.assertEqual((half['outcome'], half['readback']), ('unconfirmed', {'2g': False, '5g': True}))
+
+    def test_guest_network_refuses_other_values_and_the_assistants(self):
+        for name, params in (('nr-guest-bad1', {'enabled': 1}), ('nr-guest-bad2', {}), ('nr-guest-bad3', {'enabled': True, 'ssid': 'x'}),
+                             ('nr-guest-bad4', {'enabled': True}), ('nr-guest-bad5', {'enabled': True, 'until': int(self.clock.t)}),
+                             ('nr-guest-bad6', {'enabled': True, 'until': int(self.clock.t) + 13 * 3600}), ('nr-guest-bad7', {'enabled': False, 'until': 0})):
+            self.assertEqual(self.request(name, **params)['outcome'], 'refused')
+        refused = self.call('router_action', phase='prepare', action='set_guest', params={'enabled': True})
+        self.assertEqual((refused['state'], refused['reason']), ('refused', 'parameters_refused'))
+        self.assertEqual(self.fake.sent, [])
+
+    def test_guest_network_can_always_be_turned_off(self):
+        for i in range(40):
+            self.assertEqual(self.request('nr-guest-on-%02d' % i, enabled=True, until=int(self.clock.t) + 3600)['outcome'], 'confirmed')
+            self.clock.t += 20
+        self.assertEqual(self.request('nr-guest-over', enabled=True, until=int(self.clock.t) + 3600)['note'], 'daily_action_limit')
+        for i in range(3):
+            self.assertEqual(self.request('nr-guest-off-%d' % i, enabled=False)['outcome'], 'confirmed')
+
+    def test_guest_network_failure_on_one_band(self):
+        g2, g5 = '33|1,2,0', '33|2,2,0'
+        self.fake.guest_fails = {(g5, 1)}
+        half = self.request('nr-guest-half', enabled=True, until=int(self.clock.t) + 3600)
+        self.assertEqual((half['outcome'], half['readback'], half['note']), ('uncertain', {'2g': False, '5g': False}, 'write_failed:5g;closed_again'))
+        self.fake.guest, self.fake.guest_fails = {g2: '1', g5: '1'}, {(g2, 0)}
+        half = self.request('nr-guest-half2', enabled=False)
+        self.assertEqual((half['outcome'], half['readback']), ('uncertain', {'2g': True, '5g': False}))
+        self.fake.guest_fails, self.fake.guest_unreadable = set(), g5
+        half = self.request('nr-guest-half3', enabled=False)
+        self.assertEqual((half['outcome'], half['readback']), ('unconfirmed', {'2g': False, '5g': None}))
+        self.assertIsNone(self.call('router_read', view='radios')['radios']['5g']['guest_enabled'])
+        # Both writes accepted, but only one band really opens: close both and report them.
+        self.fake.guest, self.fake.guest_unreadable, self.fake.guest_stuck = {g2: '0', g5: '0'}, None, True
+        half = self.request('nr-guest-half4', enabled=True, until=int(self.clock.t) + 3600)
+        self.assertEqual((half['outcome'], half['readback'], half['note']), ('unconfirmed', {'2g': False, '5g': False}, 'not_on_both_bands;closed_again'))
+
+    def test_guest_network_never_opens_after_its_end(self):
+        self.fake.slow_read = 30
+        late = self.request('nr-guest-late', enabled=True, until=int(self.clock.t) + 20)
+        self.assertEqual((late['outcome'], late['note'], self.fake.sent), ('refused', 'guest_end_refused', []))
+        self.fake.slow_read, self.fake.slow_write = 0, 30
+        late = self.request('nr-guest-late2', enabled=True, until=int(self.clock.t) + 20)
+        self.assertEqual((late['outcome'], late['readback']), ('uncertain', {'2g': False, '5g': False}))
+        self.assertNotIn(('33|2,2,0', {'bEnable': 1}), self.fake.sent)
+
+    def test_an_end_that_passes_during_the_writes_closes_the_network(self):
+        self.fake.slow_write = 15  # both writes start in time; the end passes before the reading
+        late = self.request('nr-guest-late', enabled=True, until=int(self.clock.t) + 25)
+        self.assertEqual((late['outcome'], late['readback'], late['note']), ('unconfirmed', {'2g': False, '5g': False}, 'end_passed;closed_again'))
+
+    def test_a_closing_that_was_not_proved_is_tried_again_by_the_next_collection(self):
+        g2, g5 = '33|1,2,0', '33|2,2,0'
+        collect = lambda: broker.close_expired_guest(self.policy, self.router, self.store, self.clock, self.clock.sleep)
+        self.fake.guest_fails = {(g5, 1), (g2, 0)}
+        half = self.request('nr-guest-half', enabled=True, until=int(self.clock.t) + 43200)
+        self.assertEqual((half['readback'], half['note']), ({'2g': True, '5g': False}, 'write_failed:5g;close_failed:2g;still_open_or_unread'))
+        broker.snapshot(self.router, self.store, self.clock, max_age=0)
+        broker.write_status(self.policy, self.store, self.clock)
+        self.assertIsNone(json.loads((self.tmp / 'status' / 'snapshot.json').read_text())['guest_until'])
+        self.clock.t += 300
+        self.assertEqual(collect()['outcome'], 'uncertain')
+        self.fake.guest_fails = set()
+        self.clock.t += 300
+        self.assertEqual((collect()['outcome'], self.fake.guest[g2]), ('confirmed', '0'))
+        self.clock.t += 300
+        self.assertIsNone(collect())
+        self.assertIsNone(self.store.load('guest.json', 'absent'))
+
+        class Crash(Exception):
+            pass
+        with mock.patch.object(broker, 'switch_guest', side_effect=Crash), self.assertRaises(Crash):
+            self.request('nr-guest-crash', enabled=True, until=int(self.clock.t) + 3600)
+        self.assertTrue(self.store.load('guest.json', None)['closing'])
+
+    def test_a_success_told_too_late_is_a_closing(self):
+        for late_step in ('save', 'logout'):
+            with self.subTest(late_step):
+                self.fake.sent.clear()
+                end, passed = int(self.clock.t) + 60, []
+                save, leave = broker.Store.save, FakeSession.__exit__
+
+                def slow_save(store, name, value):
+                    save(store, name, value)
+                    if late_step == 'save' and name == 'guest.json' and value and not value['closing']:
+                        self.clock.t = end + 1
+
+                def slow_exit(session, *exc):
+                    leave(session, *exc)
+                    if late_step == 'logout' and not passed:
+                        passed.append(True)
+                        self.clock.t = end + 1
+                with mock.patch.object(broker.Store, 'save', slow_save), mock.patch.object(FakeSession, '__exit__', slow_exit):
+                    row = self.request('nr-guest-late-' + late_step, enabled=True, until=end)
+                self.assertEqual((row['outcome'], row['readback'], row['note']), ('unconfirmed', {'2g': False, '5g': False}, 'end_passed;closed_again'))
+                self.assertIsNone(self.store.load('guest.json', 'absent'))
+                self.clock.t += 60
+
+    def test_a_pending_closing_comes_before_the_slow_general_reading(self):
+        self.fake.guest.update({'33|1,2,0': '1'})
+        self.store.save('guest.json', {'until': int(self.clock.t) + 3600, 'at': self.clock.t, 'closing': True})
+        self.fake.slow_read = self.fake.slow_write = 11
+        start, order = self.clock.t, []
+        real = broker.snapshot
+        with mock.patch.object(broker, 'snapshot', lambda *a, **k: (order.append(self.clock.t - start), real(*a, **k))[1]):
+            broker.collect(self.policy, self.router, self.store, self.clock, self.clock.sleep)
+        self.assertLess(order[0], 80)
+        self.assertEqual(self.fake.guest, {'33|1,2,0': '0', '33|2,2,0': '0'})
+        self.assertIsNone(self.store.load('guest.json', 'absent'))
+
+    def test_a_network_turned_off_in_the_router_app_ends_the_kept_hour(self):
+        self.request('nr-guest-on', enabled=True, until=int(self.clock.t) + 3600)
+        self.fake.guest.update({'33|1,2,0': '0', '33|2,2,0': '0'})
+        self.clock.t += 60
+        broker.collect(self.policy, self.router, self.store, self.clock, self.clock.sleep)
+        self.assertIsNone(self.store.load('guest.json', 'absent'))
+
+    def test_the_session_lock_needs_no_writing(self):
+        path = self.store.path('session.lock')
+        path.touch()
+        path.chmod(0o400)
+        with broker.Lock(self.store, wait=0), self.assertRaises(broker.Refused):
+            broker.Lock(self.store, wait=0).__enter__()
+
+    def test_requests_run_in_the_order_they_were_asked(self):
+        import os
+        for name, when, params in (('home_assistant-a', 2, {'enabled': False}), ('nodered-b', 1, {'enabled': True, 'until': int(self.clock.t) + 3600})):
+            path = self.tmp / 'requests' / (name + '.json')
+            path.write_text(json.dumps({'action': 'set_guest', 'params': params, 'origin': 'nodered'}))
+            os.utime(path, ns=(when, when))
+        broker.run_requests(self.policy, self.router, self.store, self.clock, self.clock.sleep)
+        self.assertEqual(self.fake.guest, {'33|1,2,0': '0', '33|2,2,0': '0'})
+
+    def test_closing_many_times_keeps_the_limit_of_openings(self):
+        now = self.clock.t
+        opened = [{'id': 'on%d' % i, 'at': now - 3600, 'action': 'set_guest', 'params': {'enabled': True}, 'outcome': 'confirmed'} for i in range(40)]
+        closed = [{'id': 'off%d' % i, 'at': now - 60, 'action': 'set_guest', 'params': {'enabled': False}, 'outcome': 'confirmed'} for i in range(1500)]
+        self.store.save('ledger.json', opened + closed)
+        self.request('nr-guest-off', enabled=False)
+        self.assertEqual(len(self.store.load('ledger.json', [])), 1040)
+        self.assertEqual(self.request('nr-guest-over', enabled=True, until=int(now) + 3600)['note'], 'daily_action_limit')
+
+    def test_cleaning_an_old_end_never_loses_a_new_one(self):
+        self.store.save('guest.json', {'until': 1, 'at': 1, 'closing': False})
+        entered, real = [], broker.Lock
+
+        class Seen(real):
+            def __enter__(inner):
+                entered.append(self.store.load('guest.json', None))
+                if len(entered) == 1:  # an opening finished just before the collector got the lock
+                    self.store.save('guest.json', {'until': int(self.clock.t) + 3600, 'at': self.clock.t, 'closing': False})
+                return super().__enter__()
+
+        with mock.patch.object(broker, 'Lock', Seen):
+            self.assertIsNone(broker.close_expired_guest(self.policy, self.router, self.store, self.clock, self.clock.sleep))
+        self.assertEqual(self.store.load('guest.json', None)['until'], int(self.clock.t) + 3600)
+
+    def test_collector_closes_a_network_whose_end_is_long_past(self):
+        close = lambda: broker.close_expired_guest(self.policy, self.router, self.store, self.clock, self.clock.sleep)
+        read = lambda: broker.snapshot(self.router, self.store, self.clock, max_age=0)
+        self.assertIsNone(close())
+        end = int(self.clock.t) + 3600
+        self.request('nr-guest-on', enabled=True, until=end)
+        self.clock.t = end + broker.GUEST_GRACE - 1
+        read()
+        self.assertIsNone(close())
+        self.clock.t += 2
+        self.assertEqual((close()['origin'], self.fake.guest), ('guest_end', {'33|1,2,0': '0', '33|2,2,0': '0'}))
+        self.clock.t += 60
+        read()
+        self.assertIsNone(close())
+        self.assertIsNone(self.store.load('guest.json', 'absent'))
+        self.fake.guest['33|1,2,0'] = '1'  # opened by the owner in the router app: no kept end, left alone
+        self.clock.t += 99999
+        read()
+        self.assertIsNone(close())
+
+    def test_apply_refuses_an_action_the_assistants_may_not_prepare(self):
+        action_id = 'a' + '0' * 24
+        self.store.save('pending.json', {action_id: {'at': self.clock.t, 'action': 'set_guest', 'params': {'enabled': False}}})
+        self.assertEqual(self.call('router_action', phase='apply', action_id=action_id)['reason'], 'action_refused')
+        self.assertEqual(self.fake.sent, [])
 
     def test_revoked_policy_blocks_actions(self):
         self.policy['enabled'] = False

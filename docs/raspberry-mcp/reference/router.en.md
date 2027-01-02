@@ -18,7 +18,7 @@ with legacy TLS renegotiation and a SHA-1 handshake. The broker uses the C80/C24
 `requirements.lock`). A TLS adapter scoped to the router URL lives in `mer.py`.
 
 A generic UI passthrough would hand out the whole configuration, including the Wi-Fi password.
-The broker offers closed reads and five actions instead.
+The broker offers closed reads and six actions instead. The sixth, `set_guest`, only serves the house ([Guest network](#guest-network)).
 
 ## Architecture
 
@@ -101,6 +101,38 @@ indeterminate value leaves the sensor unavailable. If Home Assistant reads
 an observation that is still valid again, `observed_at` retains the original
 sample time. The collector uses that time to establish freshness even when
 `written_at` advances. Resumed collection alone does not confirm WAN reconnection.
+
+## Guest network
+
+The service is installed since 1 January 2027. The dashboard, the scripts and the Node-RED flow are not yet. Turning the network on was never tested on the real router. The owner asked for a button, the list of
+who is connected and a network without a password, because it is temporary.
+
+- The panel calls `script.rede_convidados` with 3, 6 or 12 hours, or 0 to turn off. The Node-RED tab `rede_convidados` keeps the hour to
+  turn off, also across a restart, and calls `script.roteador_rede_convidados`.
+- The broker writes only the on/off field (`bEnable`) of the 2.4 and 5 GHz networks and reads it back, one try per band. If the reading does not
+  show both on, it tries to close both and tells the state of each. A closing without proof is tried again on every collection, every 5 min,
+  before any other reading.
+- The requests of the panel are written one at a time and served in the order they arrived. An older on never overtakes an off.
+- Turning on requires the hour to turn off, at most 12 hours ahead plus 10 minutes of slack; without it the broker refuses. Turning on is limited to 40 requests in 24 h,
+  20 s apart. Turning off has no limit.
+- The broker keeps that hour. When it is 15 minutes past and the network does not read off on both bands, the next collection (every 5 min) turns it off. This only
+  covers Node-RED or Home Assistant being down; day to day Node-RED turns it off.
+- Node-RED repeats only the off command: every 5 min and, after four tries, every hour. Without confirmation in 15 min it notifies the phone once.
+- `sensor.guest_network` is `on`, `on_no_end`, `off`, `turning_on`, `turning_off`, `stuck_on` or `no_reading`, with the hour to turn off and the
+  count. `on_no_end` is a network turned on outside the panel. The flow does not turn it off by itself.
+- The device list is in `sensor.roteador_rede_de_convidados`. It changes every 5 min, with the router collection.
+- Eva and Duet read the state, the hour and the count, and the devices through `router_read`. They do not turn it on: `router_action` refuses
+  `set_guest` and the control service denies both scripts.
+
+**Before the first use**, the owner sets once, in the router app or page and on both bands: the network name, security without a password, and the
+options for guests to see each other and to access the local network, both **off**. The broker neither reads nor changes those fields. Check
+the isolation with a phone on the guest network: Home Assistant, the router and the cameras must not open.
+
+A network without a password accepts anyone in range and does not encrypt the Wi-Fi. That is why it always has an hour to end.
+
+**Omada access points.** They are left out, because the app offers the house no command. The panel keeps a reserved place for when there is a
+controller. Before enabling the integration, follow the [firmware precaution](../../OMADA_AP_FIRMWARE.en.md#before-connecting-a-source-for-the-installed-version).
+The guest network on them needs the same isolation and the same hour to end.
 
 ## Install and test
 

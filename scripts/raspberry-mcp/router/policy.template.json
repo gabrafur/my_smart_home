@@ -9,7 +9,8 @@
   "reconnect_wan": {"per_24h": 4, "spacing_seconds": 600},
   "set_channel": {"per_24h": 6, "spacing_seconds": 300},
   "block_client": {"per_24h": 20, "spacing_seconds": 10},
-  "unblock_client": {"per_24h": 20, "spacing_seconds": 10}
+  "unblock_client": {"per_24h": 20, "spacing_seconds": 10},
+  "set_guest": {"per_24h": 40, "spacing_seconds": 20}
  },
  "home_assistant": {
   "status_dir": "/mnt/data/docker/homeassistant/.router-status",

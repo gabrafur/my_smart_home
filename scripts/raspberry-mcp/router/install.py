@@ -43,10 +43,10 @@ ROUTE_NEW_TAIL = ("// Household router tools (router_read, router_action); see r
                   "  return makeRouterRoute(makeObservationRoute(makePreviousPrivateContentRoute(...args), args[2], args[3]), undefined, args[3]);\n}\n")
 # name -> (sha256 of the repository file, installed path, rendered with the gateway)
 SOURCES = {
-    'broker.py': ('5896a1813e531043485cc3d435da6b86fbdc446066dc3240f6c7e1bc7000f0c5', LIB / 'broker.py', False),
+    'broker.py': ('1f3e15732d231f8d514452d647ebd08934e857e07a638975b8b86837dbc9d1d6', LIB / 'broker.py', False),
     'mer.py': ('fdf2b9c3a7131de7d2c5db624eb8a9fa16b926a4660d4a0463f1255d20360a70', LIB / 'mer.py', False),
     'requirements.lock': ('d79ba00528d426c9285bb937d22b89c0cabb74a192fbb7a7f8432a6710eb785d', LIB / 'requirements.lock', False),
-    'policy.template.json': ('520799262606112f581f2401c35f4ca18d05c933e0f2037e8c0655dcf9b1c464', LIB / 'policy.json', True),
+    'policy.template.json': ('a0f45909f0a3374e3a44d6bbdcf128abbaf2523870c11b331c17075ecd265695', LIB / 'policy.json', True),
     'router-route.mjs': ('e59d78b8a538b8c12eafeac9a5f90f95e336a3759138ded53aa0b200f791789d', APP / 'router-route.mjs', False),
     'raspberry-router.socket': ('e1099061315a45965a04d7fc4f63bad0bb1bdfc4f8a15f2f5b321299fd061d26', UNITS / 'raspberry-router.socket', False),
     'raspberry-router@.service': ('2c48adb8180114f0c7d04f6723c209ba60e77521e2aa527f324ea44021ae507e', UNITS / 'raspberry-router@.service', True),
@@ -57,12 +57,14 @@ SOURCES = {
 }
 # Installed bytes of earlier releases that `upgrade` may replace (target name -> accepted SHA-256s).
 PREVIOUS = {
-    'broker.py': {'b750bb8c466d3939dea738997bb8b744b3e268fb0b3b0b34c054883b087bf0ac',
+    'broker.py': {'5896a1813e531043485cc3d435da6b86fbdc446066dc3240f6c7e1bc7000f0c5',
+                  'b750bb8c466d3939dea738997bb8b744b3e268fb0b3b0b34c054883b087bf0ac',
                   '38f20c0906aebf6fcf92f998213653c09fafee338c9924227b6c8bc6355d2603',
                   '2a0cd1112a01c6e888fc4bd2899b782695f837298f8205e7bb63ee189ebaf0ba'},
     'router-route.mjs': {'a5dfb163d403582d4fee587cbc968dc9318aeb419f761cf111ec87d927b403de'},
     'mer.py': {'ba0f0fc5ff2071f51aceb2e4c413b3751337c1a8e7fad917a2a2b2335dad21c0'},
 }
+GUEST_LIMIT = b',\n  "set_guest": {"per_24h": 40, "spacing_seconds": 20}'
 UNIT_NAMES = ('raspberry-router.socket', 'raspberry-router-collect.timer', 'raspberry-router-requests.path')
 
 
@@ -229,7 +231,9 @@ def upgrade():
         current = target.read_bytes()
         if current == files[target]:
             continue
-        need(sha(current) in PREVIOUS.get(name, set()), 'installed_file_not_a_known_release:' + name)
+        # The policy carries the gateway, so its previous release is known by content: the same file without the guest limit.
+        known = sha(current) in PREVIOUS.get(name, set()) or (name == 'policy.template.json' and current == files[target].replace(GUEST_LIMIT, b''))
+        need(known, 'installed_file_not_a_known_release:' + name)
         (HERE / ('BEFORE-UPGRADE-' + name)).write_bytes(current)
         changed[name] = [sha(current), sha(files[target])]
     for name, (_, target, _) in SOURCES.items():
